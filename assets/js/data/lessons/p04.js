@@ -840,7 +840,7 @@ docker exec shop-db psql -U postgres -d shop -c "SELECT id, name, stock FROM pro
       {
         q: "`docker logs shop-db` cho thấy database chạy bình thường, nhưng ứng dụng báo `password authentication failed for user \"postgres\"`. Máy bạn từng cài PostgreSQL bằng bộ cài. Kiểm tra gì trước?",
         options: [
-          "Xem ứng dụng có đang nối vào bản PostgreSQL cài sẵn trên cổng 5432",
+          "Ứng dụng có nối nhầm vào bản cài sẵn ở cổng 5432 không",
           "Tăng thời gian chờ kết nối của ứng dụng lên 30 giây",
           "Tạo lại bảng trong database vì schema có thể đã hỏng",
           "Tắt mật khẩu của database để ứng dụng kết nối được"
@@ -988,7 +988,7 @@ ON CONFLICT (name) DO NOTHING;  -- LỖI 42P10: không có ràng buộc UNIQUE n
           "Xoá hết bảng `customers` trước mỗi lần nhập dữ liệu",
           "Bỏ ràng buộc UNIQUE trên email để không còn lỗi",
           "Bắt lỗi `23505` rồi bỏ qua, chuyển sang dòng tiếp theo",
-          "Dùng `ON CONFLICT (email) DO UPDATE SET full_name = EXCLUDED.full_name`"
+          "Dùng `ON CONFLICT (email) DO UPDATE` để sửa tên khách cũ"
         ],
         answer: 3,
         explain: "Upsert xử lý được cả khách mới lẫn khách cũ. Xoá bảng bị khoá ngoại của `orders` chặn. Bỏ UNIQUE sinh khách trùng. Bắt lỗi rồi bỏ qua thì tên mới không bao giờ được cập nhật."
@@ -1909,7 +1909,7 @@ DROP TABLE order_events_2026_04;   -- hoặc pg_dump ra kho lưu trữ trước 
       {
         h: "Transaction và bốn chữ ACID",
         p: [
-          "Transaction gom nhiều câu lệnh thành một đơn vị: hoặc tất cả thành công, hoặc không có gì xảy ra. Ví dụ kinh điển: chuyển 500.000đ từ ví A sang ví B cần hai lệnh UPDATE. Nếu server sập giữa chừng, không được phép A bị trừ tiền mà B không được cộng.",
+          "Transaction gom nhiều câu lệnh thành một đơn vị: hoặc tất cả thành công, hoặc không có gì xảy ra. Shop có ví điện tử: chuyển 500.000đ từ ví của An sang ví của Bình cần hai lệnh UPDATE. Nếu server sập giữa chừng, không được phép An bị trừ tiền mà Bình không được cộng.",
           "ACID là bốn tính chất mà transaction trong Postgres đảm bảo:"
         ],
         list: [
@@ -1921,13 +1921,32 @@ DROP TABLE order_events_2026_04;   -- hoặc pg_dump ra kho lưu trữ trước 
         code: {
           lang: "sql",
           file: "transfer.sql",
-          src: `BEGIN;
+          src: `CREATE TABLE wallets (
+  id          bigint PRIMARY KEY,
+  customer_id bigint NOT NULL REFERENCES customers(id),
+  balance     numeric(12,2) NOT NULL CONSTRAINT wallets_balance_check CHECK (balance >= 0)
+);
+CREATE TABLE wallet_transfers (
+  id      bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  from_id bigint NOT NULL REFERENCES wallets(id),
+  to_id   bigint NOT NULL REFERENCES wallets(id),
+  amount  numeric(12,2) NOT NULL CHECK (amount > 0)
+);
+INSERT INTO wallets VALUES (1, 1, 800000), (2, 2, 0);
+
+BEGIN;
 UPDATE wallets SET balance = balance - 500000 WHERE id = 1;
 UPDATE wallets SET balance = balance + 500000 WHERE id = 2;
--- CHECK (balance >= 0) trên cột balance sẽ làm lệnh đầu lỗi nếu không đủ tiền,
--- và cả transaction bị huỷ
 INSERT INTO wallet_transfers (from_id, to_id, amount) VALUES (1, 2, 500000);
-COMMIT;`
+COMMIT;
+
+-- Lần hai không đủ tiền: CHECK chặn câu đầu, cả transaction coi như hỏng
+BEGIN;
+UPDATE wallets SET balance = balance - 500000 WHERE id = 1;  -- LỖI 23514
+UPDATE wallets SET balance = balance + 500000 WHERE id = 2;  -- LỖI 25P02 transaction đã bị huỷ, câu nào cũng bị từ chối
+ROLLBACK;
+
+SELECT id, balance FROM wallets ORDER BY id;  -- 300000 và 500000`
         }
       },
       {
@@ -1941,16 +1960,34 @@ COMMIT;`
       {
         h: "Transaction trong code ứng dụng",
         p: [
-          "Trong ORM, hãy dùng API transaction thay vì tự gửi `BEGIN`/`COMMIT` qua pool, vì mỗi câu có thể đi qua một kết nối khác nhau. Giữ transaction ngắn: không gọi API bên ngoài, không chờ người dùng trong transaction."
+          "Transaction gắn với MỘT kết nối. `pool.query('BEGIN')` rồi `pool.query('UPDATE ...')` có thể chạy trên hai kết nối khác nhau: câu UPDATE tự commit một mình, còn kết nối kia mở transaction rồi bỏ đó. Phải mượn hẳn một client bằng `pool.connect()`, chạy hết trên client đó, và trả lại trong `finally`.",
+          "Viết khung này một lần rồi dùng lại. Quên `ROLLBACK` thì kết nối về pool trong trạng thái hỏng, request sau mượn trúng nó nhận lỗi `25P02` khó hiểu. Quên `release()` thì sau vài chục request pool cạn, mọi thứ treo.",
+          "Với Prisma, `prisma.$transaction(async (tx) => { ... })` làm đúng việc này; nhớ gọi qua `tx`, gọi nhầm `prisma` là câu lệnh chạy ngoài transaction. Giữ transaction ngắn: không gọi API bên ngoài, không chờ người dùng ở bên trong."
         ],
         code: {
           lang: "typescript",
-          file: "transfer.service.ts",
-          src: `await prisma.$transaction(async (tx) => {
-  await tx.wallet.update({ where: { id: fromId }, data: { balance: { decrement: amount } } });
-  await tx.wallet.update({ where: { id: toId },   data: { balance: { increment: amount } } });
-  await tx.walletTransfer.create({ data: { fromId, toId, amount } });
-  // Nếu có exception ở đây, Prisma rollback toàn bộ
+          file: "with-transaction.ts",
+          src: `import type { Pool, PoolClient } from 'pg';
+
+export async function withTransaction<T>(pool: Pool, fn: (c: PoolClient) => Promise<T>): Promise<T> {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const result = await fn(client);
+    await client.query('COMMIT');
+    return result;
+  } catch (err) {
+    await client.query('ROLLBACK');
+    throw err; // không nuốt lỗi: người gọi cần biết để trả 409 hay 500
+  } finally {
+    client.release();
+  }
+}
+
+await withTransaction(pool, async (c) => {
+  await c.query('UPDATE wallets SET balance = balance - $1 WHERE id = $2', [amount, fromId]);
+  await c.query('UPDATE wallets SET balance = balance + $1 WHERE id = $2', [amount, toId]);
+  await c.query('INSERT INTO wallet_transfers (from_id, to_id, amount) VALUES ($1, $2, $3)', [fromId, toId, amount]);
 });`
         }
       }
@@ -1963,38 +2000,44 @@ COMMIT;`
       "Giữ transaction ngắn và dùng API transaction của ORM để đảm bảo cùng một kết nối."
     ],
     pitfalls: [
-      "Gửi `BEGIN` và `COMMIT` bằng các lời gọi `pool.query` riêng lẻ: mỗi lệnh có thể chạy trên kết nối khác nhau, transaction vô nghĩa. Dùng `pool.connect()` rồi chạy trên cùng client, hoặc API transaction của ORM.",
+      "Gửi `BEGIN` và `COMMIT` bằng các lời gọi `pool.query` riêng lẻ: lúc vắng khách pool đưa cùng một kết nối nên chạy đúng, lúc đông thì tiền bị trừ mà không được cộng. Mượn client bằng `pool.connect()`, hoặc dùng API transaction của ORM.",
       "Gọi cổng thanh toán bên trong transaction DB: transaction kéo dài, giữ lock, và nếu rollback thì tiền đã trừ bên ngoài không quay lại. Tách thành các bước có trạng thái rõ ràng.",
-      "Tắt `fsync` để \"tăng tốc\" trên production: sập điện có thể làm hỏng dữ liệu. Không bao giờ tắt fsync ngoài môi trường test."
+      "Tắt `fsync` để \"tăng tốc\" trên production: sập điện có thể làm hỏng dữ liệu. Không bao giờ tắt fsync ngoài môi trường test.",
+      "`UPDATE` ví nhận trúng 0 dòng (sai id) không phải là lỗi: transaction vẫn commit và tiền biến mất. Kiểm tra `rowCount === 1` cho từng câu quan trọng rồi chủ động `throw`."
     ],
     quiz: [
       {
-        q: "Tính chất nào của ACID đảm bảo dữ liệu đã commit không mất khi server mất điện?",
-        options: ["Atomicity", "Consistency", "Isolation", "Durability"],
-        answer: 3,
-        explain: "Durability nhờ WAL được flush xuống đĩa trước khi commit trả về. Atomicity nói về tất cả hoặc không; Isolation về giao dịch đồng thời; Consistency về trạng thái hợp lệ."
-      },
-      {
-        q: "Vì sao WAL giúp commit nhanh mà vẫn bền vững?",
+        q: "API vừa trả 201 “đã đặt hàng” thì máy chủ database mất điện. Bật lại, đơn hàng còn không, nhờ đâu?",
         options: [
-          "Vì WAL chỉ nằm trong RAM, không cần ghi xuống đĩa",
-          "Vì WAL nén dữ liệu nên commit ghi ít byte hơn",
-          "Vì commit chỉ cần ghi tuần tự WAL, trang dữ liệu ghi sau",
-          "Vì WAL bỏ qua kiểm tra constraint khi commit"
-        ],
-        answer: 2,
-        explain: "WAL phải xuống đĩa khi commit (nên không chỉ trong RAM), nhưng là ghi tuần tự. Các trang dữ liệu được ghi sau qua checkpoint, và khi sập thì redo từ WAL."
-      },
-      {
-        q: "Trong transaction chuyển tiền, lệnh UPDATE thứ hai lỗi. Điều gì xảy ra với lệnh UPDATE thứ nhất?",
-        options: [
-          "Vẫn được giữ lại vì nó đã chạy thành công",
-          "Chỉ bị huỷ nếu transaction dùng Serializable",
-          "Được Postgres commit tự động ngay lúc lỗi",
-          "Bị huỷ cùng toàn bộ transaction"
+          "Không chắc, tuỳ trang dữ liệu đã được ghi chưa",
+          "Còn, vì RAM của database được giữ khi mất điện",
+          "Không, đơn trong transaction cuối luôn bị mất",
+          "Còn, vì WAL đã xuống đĩa trước khi COMMIT trả về"
         ],
         answer: 3,
-        explain: "Atomicity: trong Postgres, lỗi làm transaction chuyển sang trạng thái aborted và phải rollback, huỷ mọi thay đổi. Điều này đúng ở mọi isolation level."
+        explain: "Đây là Durability. COMMIT chỉ trả về khi bản ghi WAL đã flush xuống đĩa; lúc khởi động lại PostgreSQL phát lại WAL. Trang dữ liệu chưa kịp ghi cũng không sao. Ngoại lệ là khi bạn tự đặt `synchronous_commit = off`."
+      },
+      {
+        q: "Mỗi COMMIT phải xuống đĩa mà PostgreSQL vẫn commit được hàng nghìn lần mỗi giây. Vì sao?",
+        options: [
+          "Vì chỉ phải ghi nối tiếp vào WAL, trang dữ liệu ghi sau",
+          "Vì WAL nằm trong RAM và chỉ xuống đĩa mỗi phút một lần",
+          "Vì WAL được nén nên mỗi commit chỉ ghi vài bit xuống đĩa",
+          "Vì constraint được bỏ qua lúc commit và kiểm tra lại sau"
+        ],
+        answer: 0,
+        explain: "Ghi nối tiếp một file nhanh hơn ghi rải rác nhiều trang. Trang dữ liệu được checkpoint ghi sau. WAL phải xuống đĩa thật thì mới có Durability, còn constraint được kiểm tra ngay khi chạy câu lệnh."
+      },
+      {
+        q: "Trong BEGIN, câu UPDATE thứ nhất chạy được, câu thứ hai vi phạm CHECK. Code bắt lỗi, bỏ qua, rồi gửi COMMIT. Kết quả?",
+        options: [
+          "UPDATE thứ nhất được lưu, UPDATE thứ hai thì không",
+          "Không gì được lưu, COMMIT lúc này thành ROLLBACK",
+          "Cả hai được lưu vì COMMIT ghi đè trạng thái lỗi",
+          "Transaction treo cho tới khi có người gửi ROLLBACK"
+        ],
+        answer: 1,
+        explain: "Sau một lỗi, transaction ở trạng thái aborted và chỉ có thể huỷ. COMMIT không báo lỗi mà trả về chữ `ROLLBACK`, nên code không kiểm tra sẽ tưởng đã lưu. Muốn bỏ qua một lỗi cục bộ thì dùng SAVEPOINT."
       }
     ]
   },
@@ -2019,6 +2062,57 @@ COMMIT;`
         ]
       },
       {
+        h: "Tự tái hiện bằng hai cửa sổ psql",
+        p: [
+          "Mở hai cửa sổ, mỗi cửa sổ chạy `docker exec -it shop-db psql -U postgres -d shop`. Gõ lần lượt theo thứ tự thời gian từ trên xuống. Nhìn tận mắt một lần rồi các tên gọi kia mới có nghĩa.",
+          "Lost update: hai người cùng mua chuột (id 4, còn 3 cái), mỗi người một cái, mà kho chỉ giảm 1."
+        ],
+        code: {
+          lang: "text",
+          file: "lost-update.txt",
+          src: `      Phiên A                                    Phiên B
+ 1    BEGIN;
+ 2    SELECT stock FROM products WHERE id = 4;
+      -- 3
+ 3                                               BEGIN;
+ 4                                               SELECT stock FROM products WHERE id = 4;
+                                                 -- 3
+ 5    UPDATE products SET stock = 2 WHERE id = 4;
+ 6                                               UPDATE products SET stock = 2 WHERE id = 4;
+                                                 -- treo, chờ A
+ 7    COMMIT;
+ 8                                               -- UPDATE 1
+                                                 COMMIT;
+ Kết quả: bán 2 cái, stock = 2 (đúng ra phải là 1).
+
+ Làm lại với BEGIN ISOLATION LEVEL REPEATABLE READ ở cả hai phiên, bước 8 của B thành:
+ ERROR:  could not serialize access due to concurrent update      (SQLSTATE 40001)
+ B phải ROLLBACK, chạy lại từ đầu, đọc thấy stock = 2 rồi mới trừ tiếp.`
+        }
+      },
+      {
+        h: "Write skew: mỗi người sửa một dòng khác nhau",
+        p: [
+          "Quy tắc: ca trực phải còn ít nhất một người. An và Bình cùng đang trực, cùng xin nghỉ trong một lúc. Mỗi phiên đếm thấy 2 người, thấy còn dư nên cho nghỉ. Hai phiên sửa hai dòng khác nhau nên không ai chờ ai, và Repeatable Read cũng không báo lỗi gì.",
+          "Đã chạy thật: Repeatable Read cho cả hai commit, còn 0 người trực. Serializable cho một bên commit, bên kia nhận `could not serialize access due to read/write dependencies among transactions` (cũng là `40001`).",
+          "Trong Task API có đúng tình huống này: luật “mỗi project tối đa 5 task doing” được kiểm bằng cách đếm rồi mới sửa. Hai request cùng đếm thấy 4 thì project có 6 task doing."
+        ],
+        code: {
+          lang: "text",
+          file: "write-skew.txt",
+          src: `      Phiên A (REPEATABLE READ)                  Phiên B (REPEATABLE READ)
+ 1    SELECT count(*) FROM shifts WHERE on_duty;
+      -- 2
+ 2                                               SELECT count(*) FROM shifts WHERE on_duty;
+                                                 -- 2
+ 3    UPDATE shifts SET on_duty = false WHERE name = 'An';
+ 4                                               UPDATE shifts SET on_duty = false WHERE name = 'Bình';
+ 5    COMMIT;
+ 6                                               COMMIT;
+ Kết quả: 0 người trực. Với SERIALIZABLE, bước 6 (hoặc 4) lỗi 40001.`
+        }
+      },
+      {
         h: "Ba mức trong PostgreSQL",
         p: [
           "Ở Repeatable Read và Serializable, ứng dụng phải sẵn sàng retry toàn bộ transaction khi gặp lỗi serialization. Đây không phải bug mà là cơ chế hoạt động bình thường."
@@ -2032,7 +2126,7 @@ COMMIT;`
       {
         h: "Ví dụ và cách chọn",
         p: [
-          "Với đa số API CRUD, Read Committed kết hợp câu lệnh nguyên tử (`UPDATE ... SET stock = stock - 1 WHERE stock > 0`) hoặc lock tường minh là đủ. Dùng Repeatable Read cho báo cáo cần nhìn dữ liệu nhất quán qua nhiều truy vấn. Dùng Serializable cho nghiệp vụ có quy tắc phức tạp dễ bị write skew, kèm cơ chế retry."
+          "Với đa số API, Read Committed kết hợp câu lệnh nguyên tử (`UPDATE ... SET stock = stock - 1 WHERE stock > 0`) hoặc khoá tường minh là đủ. Dùng Repeatable Read cho báo cáo cần nhìn dữ liệu nhất quán qua nhiều truy vấn. Dùng Serializable cho quy tắc trải trên nhiều dòng, dễ bị write skew, kèm cơ chế chạy lại."
         ],
         code: {
           lang: "sql",
@@ -2040,7 +2134,7 @@ COMMIT;`
           src: `-- Báo cáo cần mọi truy vấn cùng một snapshot
 BEGIN ISOLATION LEVEL REPEATABLE READ;
 SELECT COUNT(*) FROM orders WHERE status = 'paid';
-SELECT SUM(total_amount) FROM orders WHERE status = 'paid';
+SELECT SUM(total) FROM orders WHERE status = 'paid';
 COMMIT;
 
 -- Lost update ở Read Committed: SAI khi làm trong code
@@ -2050,6 +2144,13 @@ UPDATE products SET stock = stock - 1
 WHERE id = 7 AND stock > 0
 RETURNING stock;`
         }
+      },
+      {
+        h: "Cùng tên mức, khác hành vi: MySQL InnoDB",
+        p: [
+          "Mức mặc định của MySQL InnoDB là Repeatable Read, nhưng nó không báo lỗi như PostgreSQL. `SELECT` thường đọc snapshot cũ, còn `UPDATE` ghi lên phiên bản mới nhất. Kịch bản đọc 3, tính 2, ghi 2 ở trên vì vậy mất cập nhật trong im lặng dù đang ở Repeatable Read.",
+          "Nên khi ai đó nói “dùng Repeatable Read là hết lost update”, câu hỏi đúng là “trên database nào”. Cách an toàn ở cả hai nơi: `UPDATE ... SET stock = stock - 1 WHERE stock > 0`, hoặc `SELECT ... FOR UPDATE`."
+        ]
       }
     ],
     summary: [
@@ -2061,22 +2162,27 @@ RETURNING stock;`
     pitfalls: [
       "Nâng lên Serializable nhưng không viết logic retry, người dùng nhận lỗi 500 ngẫu nhiên khi tải cao. Bắt SQLSTATE `40001` và thử lại vài lần có backoff.",
       "Đọc số dư bằng SELECT, cộng trừ trong TypeScript rồi UPDATE giá trị mới ở Read Committed: mất cập nhật khi có request đồng thời.",
-      "Nghĩ rằng Repeatable Read của Postgres giống MySQL InnoDB: hành vi khi xung đột ghi khác nhau. Hãy đọc tài liệu của đúng DB mình dùng."
+      "Chuyển dự án từ PostgreSQL sang MySQL và giữ nguyên code dựa vào lỗi `40001`: InnoDB ở Repeatable Read không báo lỗi khi hai bên cùng đọc rồi ghi đè, tồn kho lệch dần mà log sạch bong."
     ],
     quiz: [
       {
-        q: "Isolation level mặc định của PostgreSQL là gì?",
-        options: ["Read Uncommitted", "Read Committed", "Repeatable Read", "Serializable"],
+        q: "Trong một transaction bạn đọc `stock` hai lần, lần đầu ra 5, lần sau ra 4, code không sửa gì ở giữa. Vì sao PostgreSQL cho phép?",
+        options: [
+          "Vì bạn đọc phải dữ liệu chưa commit của phiên khác",
+          "Vì mặc định Read Committed, mỗi câu thấy snapshot mới",
+          "Vì mặc định Serializable, các phiên chạy xen kẽ nhau",
+          "Vì SELECT thứ hai đọc từ bản sao có độ trễ cao hơn"
+        ],
         answer: 1,
-        explain: "Postgres mặc định Read Committed. Read Uncommitted được chấp nhận về cú pháp nhưng hoạt động như Read Committed."
+        explain: "Đây là non-repeatable read: phiên khác đã commit ở giữa hai câu. PostgreSQL không bao giờ cho đọc dữ liệu chưa commit. Cần hai lần đọc giống nhau thì mở transaction ở REPEATABLE READ."
       },
       {
         q: "Ở Repeatable Read, transaction T1 cập nhật dòng mà T2 đã sửa và commit sau khi T1 lấy snapshot. Postgres làm gì?",
         options: [
-          "Cho T1 ghi đè thay đổi của T2",
-          "Báo lỗi 40001, T1 phải rollback và thử lại",
-          "Để T1 chờ mãi cho đến khi T2 rollback",
-          "Tự hạ T1 xuống Read Committed rồi ghi tiếp"
+          "Cho T1 ghi đè lên thay đổi của T2",
+          "Báo 40001, T1 phải chạy lại từ đầu",
+          "Để T1 chờ mãi tới khi T2 rollback",
+          "Tự hạ T1 xuống Read Committed"
         ],
         answer: 1,
         explain: "Snapshot isolation không cho T1 ghi đè lên phiên bản mà nó không nhìn thấy, nên báo lỗi serialization. T1 có thể phải chờ T2 kết thúc trước (nếu T2 chưa commit), nhưng khi T2 commit thì T1 nhận lỗi."
@@ -2090,7 +2196,7 @@ RETURNING stock;`
           "Tạo thêm index B-tree trên cột stock"
         ],
         answer: 2,
-        explain: "UPDATE với biểu thức stock - 1 được thực hiện nguyên tử; ở Read Committed, nếu dòng bị khoá bởi transaction khác, Postgres chờ rồi đánh giá lại điều kiện trên phiên bản mới nhất. Chỉ bọc SELECT + UPDATE trong transaction ở Read Committed vẫn bị lost update vì SELECT thường không khoá dòng; index không giải quyết vấn đề đồng thời."
+        explain: "UPDATE với biểu thức `stock - 1` do database tính trên phiên bản mới nhất của dòng: phiên sau chờ khoá, rồi kiểm lại `stock > 0`. Bọc SELECT và UPDATE trong BEGIN thường không giúp gì, vì SELECT không khoá dòng: thử thật với 100 người mua 10 món, cách đó bán ra 96 cái."
       }
     ]
   },
@@ -2104,23 +2210,28 @@ RETURNING stock;`
         h: "Row lock và SELECT ... FOR UPDATE",
         p: [
           "Khi `UPDATE` hoặc `DELETE`, Postgres tự khoá các dòng bị ảnh hưởng đến khi transaction kết thúc. Transaction khác muốn sửa cùng dòng phải chờ. Việc đọc bằng SELECT thường không bị chặn nhờ MVCC.",
-          "Đôi khi bạn cần đọc rồi mới quyết định ghi, và muốn không ai sửa dòng đó trong lúc bạn đang tính toán. `SELECT ... FOR UPDATE` khoá dòng ngay lúc đọc. Các biến thể nhẹ hơn: `FOR NO KEY UPDATE` (không đổi khoá), `FOR SHARE` (cho phép người khác cũng khoá share, chặn sửa)."
+          "Đôi khi bạn cần đọc rồi mới quyết định ghi, và muốn không ai sửa dòng đó trong lúc bạn đang tính toán. `SELECT ... FOR UPDATE` khoá dòng ngay lúc đọc. `FOR NO KEY UPDATE` nhẹ hơn một bậc: cũng chặn người khác sửa, nhưng không chặn việc chèn dòng con trỏ tới dòng này. Khoá `products` bằng `FOR UPDATE` thì mọi `INSERT INTO order_items` của sản phẩm đó phải chờ; dùng `FOR NO KEY UPDATE` thì không."
         ],
         code: {
           lang: "sql",
           file: "for_update.sql",
-          src: `BEGIN;
+          src: `CREATE TABLE wallets (
+  id          bigint PRIMARY KEY,
+  customer_id bigint NOT NULL REFERENCES customers(id),
+  balance     numeric(12,2) NOT NULL CONSTRAINT wallets_balance_check CHECK (balance >= 0)
+);
+ALTER TABLE wallets ADD COLUMN daily_used numeric(12,2) NOT NULL DEFAULT 0;
+INSERT INTO wallets (id, customer_id, balance) VALUES (1, 1, 800000);
+
+BEGIN;
 -- Khoá ví để kiểm tra hạn mức rồi mới trừ
-SELECT balance, daily_limit_used
-FROM wallets
-WHERE id = 1
-FOR UPDATE;
+SELECT balance, daily_used FROM wallets WHERE id = 1 FOR NO KEY UPDATE;
 -- ... ứng dụng kiểm tra quy tắc nghiệp vụ ...
-UPDATE wallets SET balance = balance - 200000, daily_limit_used = daily_limit_used + 200000
+UPDATE wallets SET balance = balance - 200000, daily_used = daily_used + 200000
 WHERE id = 1;
 COMMIT;
 
--- Không muốn chờ: báo lỗi ngay nếu dòng đang bị khoá
+-- Không muốn chờ: báo lỗi 55P03 ngay nếu dòng đang bị khoá
 SELECT * FROM wallets WHERE id = 1 FOR UPDATE NOWAIT;`
         }
       },
@@ -2128,7 +2239,8 @@ SELECT * FROM wallets WHERE id = 1 FOR UPDATE NOWAIT;`
         h: "SKIP LOCKED: làm job queue bằng Postgres",
         p: [
           "Nhiều worker cùng lấy job từ một bảng. Nếu dùng `FOR UPDATE` thường, các worker xếp hàng chờ cùng một dòng. `FOR UPDATE SKIP LOCKED` bỏ qua các dòng đang bị worker khác khoá và lấy dòng kế tiếp, nên các worker chạy song song mà không xử lý trùng job.",
-          "Đây là cơ chế đằng sau các thư viện queue dựa trên Postgres như pg-boss hay Graphile Worker. Với tải vừa phải, bạn không cần thêm Redis hay RabbitMQ."
+          "Đây là cơ chế đằng sau các thư viện queue dựa trên Postgres như pg-boss hay Graphile Worker. Với tải vừa phải, bạn không cần thêm Redis hay RabbitMQ.",
+          "Worker có thể chết ngay sau khi nhận job (hết RAM, bị deploy đè). Job đó đã commit ở trạng thái `running` nên không câu nào chọn lại nó nữa, email của khách không bao giờ được gửi. Vì vậy phải lưu `locked_at` và nhận lại job giữ quá lâu, kèm giới hạn `attempts` để job luôn làm chết worker không quay vòng mãi."
         ],
         code: {
           lang: "sql",
@@ -2139,80 +2251,104 @@ SELECT * FROM wallets WHERE id = 1 FOR UPDATE NOWAIT;`
   payload    jsonb NOT NULL,
   status     text NOT NULL DEFAULT 'queued',
   run_at     timestamptz NOT NULL DEFAULT now(),
+  locked_at  timestamptz,
   attempts   int NOT NULL DEFAULT 0
 );
 CREATE INDEX jobs_queued_idx ON jobs (run_at) WHERE status = 'queued';
+INSERT INTO jobs (kind, payload)
+SELECT 'order-email', jsonb_build_object('orderId', id) FROM orders;
 
--- Mỗi worker chạy câu này để nhận tối đa 10 job
-UPDATE jobs SET status = 'running', attempts = attempts + 1
-WHERE id IN (
+-- Mỗi worker chạy câu này để nhận tối đa 3 job.
+-- MATERIALIZED: chọn và khoá đúng một lần, LIMIT luôn được tôn trọng
+WITH picked AS MATERIALIZED (
   SELECT id FROM jobs
   WHERE status = 'queued' AND run_at <= now()
-  ORDER BY run_at
-  LIMIT 10
+  ORDER BY run_at, id
+  LIMIT 3
   FOR UPDATE SKIP LOCKED
 )
-RETURNING id, kind, payload;`
+UPDATE jobs j
+SET status = 'running', locked_at = now(), attempts = attempts + 1
+FROM picked
+WHERE j.id = picked.id
+RETURNING j.id, j.kind, j.payload;
+
+-- Chạy mỗi phút: job giữ quá 5 phút coi như worker đã chết
+UPDATE jobs
+SET status = CASE WHEN attempts >= 5 THEN 'failed' ELSE 'queued' END, locked_at = NULL
+WHERE status = 'running' AND locked_at < now() - interval '5 minutes';`
         }
       },
       {
         h: "Advisory lock: khoá theo ý nghĩa của bạn",
         p: [
           "Advisory lock không gắn với dòng hay bảng nào; bạn tự chọn một số nguyên (bigint) đại diện cho \"tài nguyên\" và Postgres đảm bảo chỉ một phiên giữ nó. Ứng dụng: đảm bảo chỉ một instance chạy cron job, chỉ một tiến trình chạy migration, hoặc tuần tự hoá xử lý cho một user.",
-          "Có hai loại: mức transaction (`pg_advisory_xact_lock`, tự nhả khi transaction kết thúc, an toàn hơn) và mức session (`pg_advisory_lock`, phải tự `pg_advisory_unlock`). Phiên bản `try` trả về true/false ngay thay vì chờ."
+          "Có hai loại: mức transaction (`pg_advisory_xact_lock`, tự nhả khi transaction kết thúc, an toàn hơn) và mức session (`pg_advisory_lock`, phải tự `pg_advisory_unlock`). Phiên bản `try` trả về true/false ngay thay vì chờ.",
+          "Advisory lock chỉ chặn chạy CÙNG LÚC, không chặn chạy HAI LẦN. Instance A gửi báo cáo xong lúc 2:00:05 và nhả khoá; đồng hồ của B chậm 10 giây, tới lượt B thì khoá đang rảnh, báo cáo được gửi lần hai. Muốn “mỗi đêm đúng một lần” thì cần một dòng ghi lại việc đã làm, có UNIQUE bảo vệ. Cũng đừng giữ transaction mở suốt lúc job chạy hàng chục phút: nó cản VACUUM dọn dẹp cả database."
         ],
         code: {
           lang: "sql",
           file: "advisory.sql",
-          src: `BEGIN;
--- Chỉ một instance chạy job báo cáo đêm; các instance khác nhận false và bỏ qua
-SELECT pg_try_advisory_xact_lock(hashtext('nightly-report'));
--- ... nếu true thì chạy job ...
-COMMIT; -- lock tự nhả`
+          src: `CREATE TABLE job_runs (
+  job        text NOT NULL,
+  run_date   date NOT NULL,
+  started_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (job, run_date)
+);
+-- Chỉ instance chèn được dòng này mới chạy báo cáo của đêm đó; ai nhận 0 dòng thì bỏ qua
+INSERT INTO job_runs (job, run_date) VALUES ('nightly-report', '2026-05-02')
+ON CONFLICT DO NOTHING
+RETURNING job;
+
+-- Advisory lock: tránh hai tiến trình chồng nhau trong một việc ngắn, ví dụ chạy migration
+BEGIN;
+SELECT pg_try_advisory_xact_lock(hashtext('rebuild-daily-revenue'));  -- true: được làm, false: có người đang làm
+COMMIT; -- khoá tự nhả`
         }
       }
     ],
     summary: [
       "UPDATE/DELETE tự khoá dòng đến cuối transaction; SELECT thường không bị chặn nhờ MVCC.",
       "`SELECT ... FOR UPDATE` khoá dòng khi đọc để thực hiện đọc-quyết-định-ghi an toàn.",
-      "`FOR UPDATE SKIP LOCKED` giúp nhiều worker lấy job song song không trùng lặp.",
-      "Advisory lock khoá theo khoá số do bạn định nghĩa; ưu tiên loại mức transaction."
+      "`FOR UPDATE SKIP LOCKED` giúp nhiều worker lấy job song song không trùng; luôn kèm `locked_at` để thu hồi job của worker đã chết.",
+      "Advisory lock chỉ chống chạy chồng nhau; “đúng một lần” cần một dòng có UNIQUE."
     ],
     pitfalls: [
       "Dùng `FOR UPDATE` bên ngoài transaction (autocommit): lock nhả ngay sau câu lệnh, không bảo vệ gì. Luôn đặt trong `BEGIN ... COMMIT`.",
       "Giữ lock lâu vì gọi API ngoài trong transaction, các request khác xếp hàng và timeout. Giữ vùng khoá càng ngắn càng tốt.",
-      "Dùng advisory lock mức session qua PgBouncer transaction mode, lock có thể bị giữ trên kết nối đã trả cho client khác. Dùng loại `xact`."
+      "Dùng advisory lock mức session qua PgBouncer transaction mode, lock có thể bị giữ trên kết nối đã trả cho client khác. Dùng loại `xact`.",
+      "Hàng đợi không có cách thu hồi: mỗi lần deploy lại có vài job đứng mãi ở `running`. Dấu hiệu: `SELECT count(*) FROM jobs WHERE status = 'running' AND locked_at < now() - interval '1 hour'` khác 0."
     ],
     quiz: [
       {
-        q: "Vì sao `FOR UPDATE SKIP LOCKED` phù hợp làm job queue?",
+        q: "4 worker cùng lấy job bằng `SELECT ... FOR UPDATE LIMIT 1` nhưng tổng tốc độ chỉ bằng một worker. Vì sao, và sửa thế nào?",
         options: [
-          "Nó khoá toàn bộ bảng jobs nên chỉ một worker chạy",
-          "Nó bỏ qua constraint để ghi trạng thái job nhanh hơn",
-          "Nó tự xoá job khỏi bảng sau khi worker xử lý xong",
-          "Worker bỏ qua dòng đang bị khoá và lấy dòng kế tiếp"
+          "Bảng jobs bị khoá cả bảng; cần chia bảng cho từng worker",
+          "Thiếu index nên worker chạy chậm; thêm index trên `status`",
+          "Cả bốn chờ cùng một dòng; thêm `SKIP LOCKED` để lấy dòng kế",
+          "Job bị xử lý trùng bốn lần; thêm UNIQUE trên cột `payload`"
+        ],
+        answer: 2,
+        explain: "FOR UPDATE thường làm worker sau đứng chờ đúng dòng mà worker trước đang giữ. SKIP LOCKED bỏ qua dòng đang bị khoá nên mỗi worker cầm job khác nhau. Khoá này chỉ ở mức dòng, không khoá bảng."
+      },
+      {
+        q: "Ứng dụng đi qua PgBouncer transaction mode. Dùng `pg_advisory_lock` (mức session) để chống chạy trùng thì gặp gì?",
+        options: [
+          "Khoá tự nhả ngay sau câu lệnh nên không có tác dụng gì",
+          "PgBouncer từ chối lệnh với lỗi cú pháp không hợp lệ",
+          "Khoá áp lên cả bảng nên các truy vấn khác bị chặn hết",
+          "Khoá nằm lại trên kết nối đã giao cho client khác"
         ],
         answer: 3,
-        explain: "SKIP LOCKED bỏ qua dòng đang bị khoá thay vì chờ, nên nhiều worker song song mỗi người nhận một nhóm job khác nhau. Nó chỉ khoá dòng được chọn, không khoá bảng."
+        explain: "Khoá mức session sống theo kết nối thật, mà PgBouncer trao kết nối đó cho người khác ngay sau COMMIT. Bạn không còn chắc unlock đúng chỗ. `pg_advisory_xact_lock` nhả theo transaction nên không dính vấn đề này."
       },
       {
-        q: "Khác biệt giữa `pg_advisory_xact_lock` và `pg_advisory_lock`?",
+        q: "Transaction A đang giữ `FOR UPDATE` trên ví id=1. Trang “Số dư” của người dùng chạy `SELECT * FROM wallets WHERE id = 1`. Người dùng thấy gì?",
         options: [
-          "xact tự nhả khi transaction kết thúc, loại kia thì không",
-          "xact khoá cả bảng, loại kia chỉ khoá một dòng",
-          "Loại không xact nhanh hơn vì không cần transaction",
-          "Chỉ khác tên, hành vi giống hệt nhau"
-        ],
-        answer: 0,
-        explain: "Advisory lock mức transaction gắn với transaction hiện tại và tự nhả khi commit/rollback; mức session tồn tại đến khi bạn unlock hoặc kết nối đóng. Cả hai không gắn với bảng nào."
-      },
-      {
-        q: "Transaction A đang giữ `FOR UPDATE` trên dòng id=1. Transaction B chạy `SELECT * FROM wallets WHERE id = 1` (không có FOR UPDATE). Điều gì xảy ra?",
-        options: [
-          "B bị chặn cho đến khi A commit",
-          "B đọc được ngay phiên bản đã commit gần nhất",
-          "B nhận lỗi deadlock",
-          "B đọc được thay đổi chưa commit của A"
+          "Trang treo cho tới khi A commit",
+          "Số dư đã commit gần nhất, hiện ngay",
+          "Lỗi `deadlock detected` sau 1 giây",
+          "Số dư A vừa sửa, dù A chưa commit"
         ],
         answer: 1,
         explain: "Nhờ MVCC, đọc thường không bị row lock chặn và chỉ thấy dữ liệu đã commit. Nếu B cũng dùng FOR UPDATE thì B mới phải chờ."
@@ -2228,46 +2364,82 @@ COMMIT; -- lock tự nhả`
       {
         h: "Bài toán: sản phẩm cuối cùng",
         p: [
-          "Flash sale còn 1 chiếc điện thoại, 500 người bấm mua trong cùng một giây. Nếu mỗi request đọc `stock = 1`, thấy còn hàng rồi tạo đơn, bạn sẽ bán 500 chiếc không có thật. Có hai trường phái giải quyết: bi quan (pessimistic) và lạc quan (optimistic)."
+          "Flash sale còn 1 chiếc điện thoại, 500 người bấm mua trong cùng một giây. Nếu mỗi request đọc `stock = 1`, thấy còn hàng rồi tạo đơn, bạn sẽ bán 500 chiếc không có thật. Có hai trường phái giải quyết: bi quan (pessimistic) và lạc quan (optimistic).",
+          "Đo thật trên PostgreSQL, tồn kho 10, 100 người mua cùng lúc qua 10 kết nối: `SELECT` rồi `UPDATE` bán ra 41 cái; bọc thêm `BEGIN ... COMMIT` còn tệ hơn, bán 96 cái. Ba cách ở dưới đều bán đúng 10. Con số lần sau có thể khác, nhưng bản sai không bao giờ ra 10 một cách ổn định."
         ]
       },
       {
         h: "Pessimistic locking: khoá trước, làm sau",
         p: [
           "Giả định xung đột sẽ xảy ra, nên khoá dòng ngay khi đọc bằng `SELECT ... FOR UPDATE`. Các request khác phải xếp hàng. Ưu điểm: đơn giản, chắc chắn đúng. Nhược điểm: giảm throughput khi tranh chấp cao, giữ kết nối lâu, có nguy cơ deadlock khi khoá nhiều dòng.",
-          "Với trường hợp chỉ trừ tồn kho, cách gọn nhất là một UPDATE có điều kiện: DB tự khoá và kiểm tra nguyên tử. Nếu `rowCount = 0` nghĩa là hết hàng."
+          "Với trường hợp chỉ trừ tồn kho, cách gọn nhất là một `UPDATE` có điều kiện: DB tự khoá dòng và kiểm tra nguyên tử. 0 dòng bị ảnh hưởng nghĩa là hết hàng. Việc trừ kho và tạo đơn phải nằm trong cùng transaction, nếu không sẽ có lúc trừ kho mà không có đơn."
+        ],
+        code: {
+          lang: "typescript",
+          file: "buy.ts",
+          src: `export class OutOfStockError extends Error {}
+
+export async function buy(pool: Pool, customerId: string, productId: string, qty: number) {
+  return withTransaction(pool, async (c) => {
+    // Khoá và kiểm tra trong một câu
+    const p = await c.query(
+      'UPDATE products SET stock = stock - $1 WHERE id = $2 AND stock >= $1 RETURNING price',
+      [qty, productId]);
+    if (p.rowCount === 0) throw new OutOfStockError(); // ra ngoài thành 409, transaction rollback
+
+    const o = await c.query(
+      "INSERT INTO orders (customer_id, status, total) VALUES ($1, 'pending', $2::numeric * $3) RETURNING id",
+      [customerId, p.rows[0].price, qty]);
+    await c.query(
+      'INSERT INTO order_items (order_id, product_id, qty, price) VALUES ($1, $2, $3, $4)',
+      [o.rows[0].id, productId, qty, p.rows[0].price]);
+    return o.rows[0].id;
+  });
+}`
+        }
+      },
+      {
+        h: "Khi cần đọc nhiều thứ trước khi quyết định",
+        p: [
+          "Nếu quyết định phụ thuộc nhiều điều kiện (hạn mức mỗi khách, khuyến mãi), không gói được vào một câu `UPDATE`, thì khoá dòng khi đọc. `FOR NO KEY UPDATE` đủ dùng và không chặn người khác chèn dòng con."
         ],
         code: {
           lang: "sql",
           file: "pessimistic.sql",
           src: `BEGIN;
-SELECT stock FROM products WHERE id = 7 FOR UPDATE;
--- ứng dụng kiểm tra stock > 0, tạo đơn...
+SELECT stock, price FROM products WHERE id = 7 FOR NO KEY UPDATE;
+-- ứng dụng kiểm tra stock >= số lượng, hạn mức của khách...
 UPDATE products SET stock = stock - 1 WHERE id = 7;
-INSERT INTO orders (user_id, product_id) VALUES (42, 7);
+WITH o AS (
+  INSERT INTO orders (customer_id, total) VALUES (2, 17990000) RETURNING id
+)
+INSERT INTO order_items (order_id, product_id, qty, price)
+SELECT o.id, 7, 1, 17990000 FROM o;
 COMMIT;
 
--- Cách gọn hơn: UPDATE có điều kiện, 0 dòng bị ảnh hưởng = hết hàng
-UPDATE products SET stock = stock - 1 WHERE id = 7 AND stock > 0 RETURNING stock;`
+-- Người tiếp theo dùng UPDATE có điều kiện: 0 dòng, hết hàng
+UPDATE products SET stock = stock - 1 WHERE id = 7 AND stock >= 1 RETURNING stock;`
         }
       },
       {
         h: "Optimistic locking: kiểm tra khi ghi",
         p: [
           "Giả định xung đột hiếm, nên không khoá khi đọc. Mỗi dòng có cột `version`. Khi ghi, bạn kèm điều kiện `WHERE version = <giá trị đã đọc>` và tăng version. Nếu có người khác đã sửa trước, câu UPDATE ảnh hưởng 0 dòng, ứng dụng biết có xung đột và thông báo hoặc thử lại.",
-          "Optimistic locking rất hợp với chỉnh sửa có thời gian suy nghĩ dài: hai admin cùng mở form sửa sản phẩm, người lưu sau nhận thông báo \"dữ liệu đã thay đổi, vui lòng tải lại\" thay vì ghi đè im lặng. Trong API REST, cơ chế tương tự là header `ETag` + `If-Match`, trả 412 Precondition Failed khi không khớp."
+          "Optimistic locking rất hợp với chỉnh sửa có thời gian suy nghĩ dài: hai admin cùng mở form sửa sản phẩm, người lưu sau nhận thông báo \"dữ liệu đã thay đổi, vui lòng tải lại\" thay vì ghi đè im lặng. Trong API REST, cơ chế tương tự là header `ETag` + `If-Match`, trả 412 Precondition Failed khi không khớp.",
+          "Task API dùng đúng cách này: bảng `tasks` có cột `version`, client gửi kèm version đang thấy khi PATCH, lệch thì nhận 409 `version-conflict`. Lưu ý chỗ dễ hở: so version trong service rồi mới `UPDATE ... WHERE id = $1` vẫn là đọc rồi ghi. Hai request cùng cầm version 3 đều qua được bước so. Điều kiện version phải nằm trong chính câu `UPDATE`."
         ],
         code: {
           lang: "typescript",
           file: "optimistic.ts",
-          src: `async function updateProduct(id: number, version: number, data: { name: string; price: string }) {
-  const result = await prisma.product.updateMany({
-    where: { id, version },
-    data: { ...data, version: { increment: 1 } },
-  });
-  if (result.count === 0) {
-    throw new ConflictException('Sản phẩm đã được người khác cập nhật, vui lòng tải lại.');
-  }
+          src: `// Cần cột: ALTER TABLE products ADD COLUMN version int NOT NULL DEFAULT 1;
+export async function updateProduct(pool: Pool, id: string, version: number, data: { name: string; price: string }) {
+  const { rows } = await pool.query(
+    \`UPDATE products SET name = $1, price = $2, version = version + 1
+     WHERE id = $3 AND version = $4
+     RETURNING version\`,
+    [data.name, data.price, id, version]);
+  if (rows.length === 0) throw new VersionConflictError(); // 409: ai đó đã sửa trước, hoặc id không tồn tại
+  return rows[0].version;
 }`
         }
       },
@@ -2292,41 +2464,42 @@ UPDATE products SET stock = stock - 1 WHERE id = 7 AND stock > 0 RETURNING stock
     pitfalls: [
       "Dùng optimistic locking nhưng không kiểm tra số dòng bị ảnh hưởng, xung đột bị bỏ qua im lặng.",
       "Retry optimistic vô hạn khi tranh chấp cao, tạo bão request. Giới hạn số lần thử và có backoff.",
-      "Tin vào kiểm tra `stock > 0` trong code mà không có ràng buộc trong DB. Thêm `CHECK (stock >= 0)`."
+      "Tin vào kiểm tra `stock > 0` trong code mà không có ràng buộc trong DB. Thêm `CHECK (stock >= 0)`.",
+      "So `version` ở code rồi `UPDATE` không kèm `AND version = ...`: kiểm thử tay luôn thấy đúng, chạy song song thì người lưu sau vẫn ghi đè."
     ],
     quiz: [
       {
-        q: "Với optimistic locking, câu `UPDATE ... WHERE id = 1 AND version = 3` trả về 0 dòng. Điều đó có nghĩa là gì?",
+        q: "Hai admin mở cùng một sản phẩm. Người lưu sau chạy `UPDATE ... WHERE id = 1 AND version = 3` và nhận 0 dòng. API nên làm gì?",
         options: [
-          "Câu UPDATE có lỗi cú pháp",
-          "Dòng đang bị khoá nên UPDATE bị bỏ qua",
-          "Version đã đổi hoặc dòng không còn tồn tại",
-          "Bảng có nhiều dead tuple, cần chạy VACUUM"
+          "Trả 200, vì câu lệnh chạy xong không báo lỗi",
+          "Chạy lại y nguyên câu đó cho tới khi được 1 dòng",
+          "Trả 409 và cho người dùng tải lại bản mới nhất",
+          "Bỏ điều kiện version rồi ghi đè cho xong việc"
         ],
         answer: 2,
-        explain: "Điều kiện version không khớp nghĩa là ai đó đã ghi trước. Ứng dụng phải báo xung đột hoặc đọc lại rồi thử lại."
+        explain: "0 dòng nghĩa là version đã đổi. Chạy lại y nguyên vẫn 0 dòng vì version 3 không quay lại nữa. Ghi đè là xoá mất thay đổi của người kia, đúng thứ mà cột version sinh ra để ngăn."
       },
       {
         q: "Trường hợp nào hợp với optimistic locking nhất?",
         options: [
-          "Hàng nghìn request cùng trừ tồn kho của một sản phẩm trong một giây",
-          "Cập nhật bộ đếm lượt xem",
-          "Job queue nhiều worker",
-          "Hai nhân viên thỉnh thoảng cùng mở form sửa thông tin khách hàng"
+          "Flash sale: hàng nghìn request trừ cùng một dòng tồn kho",
+          "Bộ đếm lượt xem tăng liên tục của một bài viết nổi bật",
+          "Hàng đợi có nhiều worker cùng nhận job trong một bảng",
+          "Hai nhân viên thỉnh thoảng cùng sửa hồ sơ một khách"
         ],
         answer: 3,
-        explain: "Xung đột hiếm và thời gian giữ form dài nên không thể giữ lock. Tranh chấp cao như flash sale làm optimistic retry liên tục; job queue hợp với SKIP LOCKED; bộ đếm dùng UPDATE nguyên tử."
+        explain: "Xung đột hiếm và người dùng giữ form vài phút nên không thể giữ khoá. Flash sale thì đa số lượt thử sẽ hụt và phải thử lại liên tục. Bộ đếm chỉ cần `UPDATE ... + 1`, còn hàng đợi hợp với SKIP LOCKED."
       },
       {
-        q: "Nhược điểm chính của pessimistic locking khi tranh chấp cao là gì?",
+        q: "Flash sale dùng `SELECT ... FOR UPDATE` cho một sản phẩm. Kho đúng tuyệt đối nhưng API chậm hẳn. Chuyện gì đang xảy ra?",
         options: [
-          "Request xếp hàng chờ lock, throughput giảm",
-          "Dữ liệu có thể bị ghi sai khi tranh chấp",
-          "PostgreSQL không hỗ trợ khoá dòng khi đọc",
-          "Lock tự nhả ngay sau câu SELECT"
+          "Các request xếp hàng chờ khoá dòng và giữ hết kết nối pool",
+          "PostgreSQL khoá cả bảng products nên sản phẩm khác cũng đứng",
+          "Khoá nhả ngay sau SELECT nên các request phải đọc đi đọc lại",
+          "Dòng bị khoá không vào được cache nên luôn phải đọc từ đĩa"
         ],
         answer: 0,
-        explain: "Pessimistic locking đảm bảo đúng nhưng tuần tự hoá truy cập vào dòng nóng, kèm nguy cơ deadlock khi khoá nhiều dòng. Postgres hỗ trợ đầy đủ (FOR UPDATE), và lock giữ đến hết transaction chứ không nhả sau SELECT."
+        explain: "Mỗi lúc chỉ một transaction được đụng vào dòng nóng, số còn lại chờ và mỗi người chiếm một kết nối. Khoá ở mức dòng nên sản phẩm khác không ảnh hưởng trực tiếp, và khoá giữ tới COMMIT. Rút ngắn transaction hoặc gộp thành một UPDATE có điều kiện."
       }
     ]
   },
@@ -2346,9 +2519,10 @@ UPDATE products SET stock = stock - 1 WHERE id = 7 AND stock > 0 RETURNING stock
         code: {
           lang: "sql",
           file: "mvcc.sql",
-          src: `SELECT xmin, xmax, id, stock FROM products WHERE id = 7;
-UPDATE products SET stock = stock - 1 WHERE id = 7;
-SELECT xmin, xmax, id, stock FROM products WHERE id = 7; -- xmin đã đổi: đây là phiên bản mới
+          src: `SELECT xmin, xmax, ctid, id, stock FROM products WHERE id = 4;
+UPDATE products SET stock = stock - 1 WHERE id = 4;
+SELECT xmin, xmax, ctid, id, stock FROM products WHERE id = 4;
+-- xmin và ctid đã đổi: đây là phiên bản mới, nằm ở chỗ khác trên đĩa
 
 -- Xem số dòng "chết" và lần autovacuum gần nhất
 SELECT relname, n_live_tup, n_dead_tup, last_autovacuum
@@ -2360,18 +2534,31 @@ LIMIT 5;`
       {
         h: "VACUUM dọn dẹp phiên bản cũ",
         p: [
-          "Phiên bản cũ trở thành dead tuple khi không còn transaction nào cần nhìn thấy nó. Dead tuple vẫn chiếm chỗ, làm bảng và index phình to (bloat). `VACUUM` đánh dấu chỗ đó để tái sử dụng; nó không trả dung lượng cho hệ điều hành (trừ phần cuối file). `VACUUM FULL` viết lại cả bảng và trả dung lượng, nhưng khoá bảng hoàn toàn.",
+          "Phiên bản cũ trở thành dead tuple khi không còn transaction nào cần nhìn thấy nó. Dead tuple vẫn chiếm chỗ, làm bảng và index phình to (bloat). `VACUUM` đánh dấu chỗ đó để tái sử dụng; nó không trả dung lượng cho hệ điều hành (trừ phần cuối file). `VACUUM FULL` viết lại cả bảng và trả dung lượng, nhưng chặn cả đọc lẫn ghi trong lúc chạy. PostgreSQL 19 có thêm `REPACK (CONCURRENTLY)`, thu nhỏ bảng mà hầu như không chặn ai (bảng phải có khoá chính); bản cũ hơn thì dùng extension `pg_repack`.",
           "Autovacuum chạy nền tự động và bạn gần như không bao giờ nên tắt nó. VACUUM còn một nhiệm vụ sống còn: \"đóng băng\" các transaction ID cũ để tránh transaction ID wraparound, vì ID transaction là số 32 bit.",
-          "Kẻ thù lớn nhất của VACUUM là transaction chạy rất lâu (hoặc phiên `idle in transaction`): chừng nào nó còn mở, mọi phiên bản mà nó có thể cần đều không được dọn."
-        ]
+          "Kẻ thù lớn nhất của VACUUM là transaction chạy rất lâu (hoặc phiên `idle in transaction`): chừng nào nó còn mở, mọi phiên bản mà nó có thể cần đều không được dọn.",
+          "Cách nhận ra: `VACUUM (VERBOSE) orders` in `50000 are dead but not yet removable`, tức có dòng chết nhưng chưa được phép dọn. Tìm thủ phạm bằng câu dưới: phiên có `xact_start` xa nhất."
+        ],
+        code: {
+          lang: "sql",
+          file: "find_old_tx.sql",
+          src: `SELECT pid, state, now() - xact_start AS tx_age, left(query, 60) AS last_query
+FROM pg_stat_activity
+WHERE xact_start IS NOT NULL
+ORDER BY xact_start
+LIMIT 5;
+
+-- Phòng: tự ngắt phiên mở transaction rồi bỏ đó quá 60 giây
+ALTER ROLE postgres SET idle_in_transaction_session_timeout = '60s';`
+        }
       },
       {
         h: "Deadlock: phát hiện và phòng tránh",
         p: [
-          "Deadlock xảy ra khi T1 giữ khoá dòng A và chờ dòng B, trong khi T2 giữ B và chờ A. Không ai nhường. Sau khoảng `deadlock_timeout` (mặc định 1 giây), Postgres kiểm tra đồ thị chờ, phát hiện chu trình và huỷ một transaction với lỗi `deadlock detected` (SQLSTATE `40P01`). Transaction còn lại tiếp tục."
+          "Deadlock xảy ra khi T1 giữ khoá dòng A và chờ dòng B, trong khi T2 giữ B và chờ A. Ví dụ rất thật: khách 1 đặt giỏ [tai nghe, chuột], khách 2 đặt giỏ [chuột, tai nghe], code trừ kho theo thứ tự trong giỏ. Sau `deadlock_timeout` (mặc định 1 giây), Postgres phát hiện vòng chờ và huỷ một transaction với lỗi `deadlock detected` (SQLSTATE `40P01`). Transaction còn lại tiếp tục."
         ],
         list: [
-          "Khoá theo thứ tự nhất quán: ví dụ chuyển tiền luôn khoá ví có id nhỏ hơn trước.",
+          "Khoá theo thứ tự nhất quán: sắp giỏ hàng theo `product_id` trước khi trừ kho, chuyển tiền luôn khoá ví có id nhỏ hơn trước.",
           "Giữ transaction ngắn, khoá ít dòng nhất có thể.",
           "Đặt `lock_timeout` để không chờ lock vô hạn.",
           "Coi `40P01` như lỗi có thể retry: bắt lỗi và chạy lại cả transaction."
@@ -2379,12 +2566,12 @@ LIMIT 5;`
         code: {
           lang: "sql",
           file: "deadlock_safe.sql",
-          src: `-- Chuyển tiền giữa ví 9 và ví 3: luôn khoá theo id tăng dần
+          src: `-- Trừ kho cho giỏ có hai món: luôn khoá theo id tăng dần
 BEGIN;
 SET LOCAL lock_timeout = '3s';
-SELECT id FROM wallets WHERE id IN (3, 9) ORDER BY id FOR UPDATE;
-UPDATE wallets SET balance = balance - 100000 WHERE id = 9;
-UPDATE wallets SET balance = balance + 100000 WHERE id = 3;
+SELECT id, stock FROM products WHERE id IN (4, 1) ORDER BY id FOR NO KEY UPDATE;
+UPDATE products SET stock = stock - 1 WHERE id = 1 AND stock >= 1;
+UPDATE products SET stock = stock - 1 WHERE id = 4 AND stock >= 1;
 COMMIT;`
         }
       }
@@ -2398,41 +2585,41 @@ COMMIT;`
     pitfalls: [
       "Tắt autovacuum vì \"tốn tài nguyên\", bảng phình to rồi hệ thống chậm dần, thậm chí đối mặt wraparound. Hãy tinh chỉnh thay vì tắt.",
       "Để kết nối `idle in transaction` hàng giờ do code quên commit. Đặt `idle_in_transaction_session_timeout` và giám sát `pg_stat_activity`.",
-      "Khoá hai ví theo thứ tự của request (from rồi to), hai giao dịch ngược chiều nhau gây deadlock. Sắp xếp theo id trước khi khoá."
+      "Trừ kho theo đúng thứ tự khách bỏ vào giỏ: hai giỏ ngược thứ tự gây deadlock. Triệu chứng là vài request mỗi giờ mất đúng khoảng 1 giây rồi lỗi `40P01`. Sắp theo id trước khi khoá."
     ],
     quiz: [
       {
-        q: "Khi bạn UPDATE một dòng trong PostgreSQL, điều gì xảy ra bên trong?",
+        q: "Bảng `products` chỉ có 1.000 dòng, nhưng bị `UPDATE stock` 2 triệu lần mỗi ngày và file trên đĩa phình tới 3 GB. Vì sao?",
         options: [
-          "Dòng được ghi đè trực tiếp tại chỗ trên trang",
-          "Phiên bản cũ được đặt xmax, một phiên bản mới được ghi",
-          "Cả bảng được viết lại sang file mới",
-          "Dòng bị xoá khỏi mọi index cho đến khi VACUUM"
+          "PostgreSQL giữ lại lịch sử 7 ngày của mọi dòng",
+          "Mỗi UPDATE ghi một phiên bản mới, bản cũ thành rác",
+          "Mỗi UPDATE viết lại cả bảng sang một file mới",
+          "Index được nhân bản sau mỗi lần dòng thay đổi"
         ],
         answer: 1,
-        explain: "MVCC tạo phiên bản mới và đặt xmax cho phiên bản cũ. Phiên bản cũ sau đó được VACUUM dọn khi không còn ai cần."
+        explain: "MVCC đặt xmax cho phiên bản cũ và ghi phiên bản mới. VACUUM dọn rác để dùng lại chỗ. Bảng phình là do dọn không kịp, hoặc có transaction cũ không cho dọn. Không có lịch sử nào được giữ theo ngày."
       },
       {
-        q: "Điều gì ngăn VACUUM dọn các dead tuple?",
+        q: "`VACUUM (VERBOSE)` báo `50000 are dead but not yet removable`. Tìm nguyên nhân ở đâu?",
         options: [
-          "Bảng có quá nhiều index",
-          "Bảng có cột kiểu jsonb",
-          "Một transaction mở rất lâu",
-          "Extension pg_stat_statements đang bật"
+          "`pg_indexes`, xem bảng có quá nhiều index",
+          "`pg_settings`, xem `work_mem` có đủ lớn",
+          "`pg_stat_activity`, xem transaction mở lâu nhất",
+          "`pg_stat_statements`, xem truy vấn chậm nhất"
         ],
         answer: 2,
-        explain: "VACUUM chỉ dọn phiên bản mà không transaction nào còn có thể thấy. Một transaction cũ còn mở giữ mốc đó lại, khiến dead tuple tích tụ."
+        explain: "Dòng chết chỉ dọn được khi không transaction nào còn có thể nhìn thấy nó. Một phiên `idle in transaction` từ sáng giữ mốc đó lại cho cả database. Số index và work_mem chỉ làm VACUUM chạy lâu hơn."
       },
       {
-        q: "Cách hiệu quả nhất để tránh deadlock khi khoá nhiều dòng?",
+        q: "Đặt hàng nhiều món thỉnh thoảng lỗi `40P01`. Cách sửa tận gốc là gì?",
         options: [
-          "Tăng deadlock_timeout lên 1 giờ",
-          "Tắt autovacuum trong giờ cao điểm",
-          "Bỏ FOR UPDATE, chỉ dùng SELECT thường",
-          "Khoá dòng theo cùng thứ tự id ở mọi nơi"
+          "Tăng `deadlock_timeout` lên 1 phút để các bên kịp xong",
+          "Bỏ khoá dòng, đọc tồn kho bằng SELECT thường cho nhẹ",
+          "Chạy autovacuum dày hơn vào khung giờ có nhiều đơn",
+          "Sắp các món theo `product_id` trước khi trừ kho"
         ],
         answer: 3,
-        explain: "Deadlock cần chu trình chờ; nếu mọi transaction khoá theo cùng thứ tự thì không tạo được chu trình. Tăng timeout chỉ làm chậm việc phát hiện; bỏ lock thì mất tính đúng đắn."
+        explain: "Deadlock cần một vòng chờ; mọi người cùng khoá theo một thứ tự thì không tạo được vòng. Tăng timeout chỉ làm phát hiện chậm hơn. Bỏ khoá thì bán vượt kho. Vẫn nên coi 40P01 là lỗi chạy lại được."
       }
     ]
   },

@@ -1790,7 +1790,7 @@ for (const code of ["TET", "CU", "ABC"]) {
       {
         h: "Utility types dựng sẵn",
         p: [
-          "TypeScript có sẵn nhiều utility type để biến đổi kiểu từ kiểu có sẵn, thay vì viết lại. Nhờ đó khi entity gốc thay đổi, các kiểu dẫn xuất tự cập nhật theo."
+          "Một người dùng trong hệ thống có nhiều hình dạng: bản lưu trong database, bản trả ra cho client (không có mật khẩu), bản client gửi lên để sửa. Viết tay ba `interface` thì sớm muộn chúng lệch nhau. TypeScript có sẵn các utility type để tạo kiểu mới từ kiểu gốc, gốc đổi thì các bản kia đổi theo. DTO (data transfer object) là tên gọi chung của kiểu dữ liệu gửi qua lại giữa client và server."
         ],
         list: [
           "`Partial<T>`: mọi thuộc tính thành optional. Hợp cho DTO cập nhật (PATCH).",
@@ -1816,7 +1816,6 @@ for (const code of ["TET", "CU", "ABC"]) {
   role: "admin" | "member";
 }
 
-type PublicUser = Omit<User, "passwordHash">;
 type UpdateUserDto = Partial<Pick<User, "email" | "role">>;
 
 const ROLES = ["admin", "member", "guest"] as const;
@@ -1827,8 +1826,38 @@ const userValidators: Partial<Validators<User>> = {
   email: (v) => v.includes("@"),                  // v được suy ra là string
 };
 
-async function loadUser(): Promise<User> { throw new Error("demo"); }
-type Loaded = Awaited<ReturnType<typeof loadUser>>; // User`
+async function loadUser(): Promise<User> {
+  return { id: "u1", email: "an@x.vn", passwordHash: "$argon2id$...", role: "member" };
+}
+type Loaded = Awaited<ReturnType<typeof loadUser>>; // User
+
+const user: Loaded = await loadUser();
+const patch: UpdateUserDto = { role: "admin" };     // gửi một phần cũng được
+const isRole = (s: string): s is Role => ROLES.some((r) => r === s);
+console.log({ ...user, ...patch }.role, userValidators.email?.(user.email), isRole("boss")); // admin true false`
+        }
+      },
+      {
+        h: "Kiểu không xoá được dữ liệu: loại trường nhạy cảm lúc chạy",
+        p: [
+          "`Omit<User, 'passwordHash'>` chỉ đổi cách TypeScript nhìn object. Lúc chạy, `passwordHash` vẫn nằm nguyên ở đó và đi thẳng ra ngoài khi bạn trả JSON. Muốn bỏ thật thì phải tạo object mới.",
+          "`Omit` còn một bẫy nữa: gõ sai tên trường nó không báo. `Omit<User, 'pasword_hash'>` biên dịch bình thường và không bỏ gì cả. Với dữ liệu trả ra ngoài, dùng `Pick` và liệt kê trường được phép: thêm trường nhạy cảm mới vào `User` thì nó không tự lọt ra."
+        ],
+        code: {
+          lang: "typescript",
+          file: "src/public-user.ts",
+          src: `interface User { id: string; email: string; passwordHash: string; role: "admin" | "member" }
+type PublicUser = Pick<User, "id" | "email" | "role">;
+
+const row: User = { id: "u1", email: "an@x.vn", passwordHash: "$argon2id$...", role: "member" };
+
+const leaked: PublicUser = row;          // tsc cho qua: row có đủ trường
+console.log(JSON.stringify(leaked));     // {"id":"u1","email":"an@x.vn","passwordHash":"$argon2id$...","role":"member"}
+
+function toPublicUser(u: User): PublicUser {
+  return { id: u.id, email: u.email, role: u.role }; // object mới, chỉ có trường được phép
+}
+console.log(JSON.stringify(toPublicUser(row)));      // {"id":"u1","email":"an@x.vn","role":"member"}`
         }
       },
       {
@@ -1847,7 +1876,12 @@ type NonNullableFields<T> = { [K in keyof T]-?: NonNullable<T[K]> };
 type B = NonNullableFields<{ name?: string | null }>; // { name: string }
 
 type Status = "todo" | "doing" | "done";
-type Open = Exclude<Status, "done">;             // "todo" | "doing"`
+type Open = Exclude<Status, "done">;             // "todo" | "doing"
+
+// Phần này chỉ có kiểu, chạy sẽ không in gì. Trong VS Code, rê chuột lên A, B, Open để xem kết quả.
+const a: A = "được";
+const open: Open = "todo";   // đổi thành "done" là tsc báo lỗi TS2322
+console.log(a, open);        // được todo`
         }
       }
     ],
@@ -1858,28 +1892,29 @@ type Open = Exclude<Status, "done">;             // "todo" | "doing"`
       "Dẫn xuất kiểu giúp các DTO tự đồng bộ khi entity thay đổi."
     ],
     pitfalls: [
-      "Viết tay DTO lặp lại các trường của entity, để rồi hai bên lệch nhau. Dùng `Pick`/`Omit`/`Partial`.",
-      "Nghĩ `Omit<User, 'passwordHash'>` sẽ xóa trường đó khỏi object lúc chạy. Kiểu không đổi dữ liệu; bạn vẫn phải tự loại bỏ trước khi trả response.",
-      "Lạm dụng conditional type lồng nhiều tầng trong code ứng dụng, khiến thông báo lỗi khó hiểu."
+      "Tin `Omit` hoặc `Pick` xoá được trường lúc chạy. Triệu chứng: mở tab Network thấy `passwordHash` trong phản hồi. Tạo object mới trước khi trả.",
+      "Gõ sai tên trong `Omit<User, 'pasword'>`. Không có lỗi nào và trường vẫn còn trong kiểu. Ưu tiên `Pick`, vì `Pick` báo khi tên không tồn tại.",
+      "Viết tay DTO lặp lại các trường của `User`. Sáu tháng sau thêm một trường, một bên có một bên không.",
+      "Viết conditional type lồng ba tầng trong code ứng dụng. Thông báo lỗi dài nửa trang và đồng nghiệp không sửa nổi. Khai báo kiểu tường minh thường đủ."
     ],
     quiz: [
       {
-        q: "DTO cho endpoint PATCH cho phép cập nhật tùy ý `email` và `name` của `User`. Kiểu nào phù hợp?",
-        options: ["`Pick<User, 'email' | 'name'>`", "`Partial<Pick<User, 'email' | 'name'>>`", "`Required<User>`", "`Record<string, User>`"],
+        q: "API sửa hồ sơ cho phép client gửi `email`, `name` hoặc cả hai, và không được đụng tới `role`. Kiểu nào cho phần thân request là đúng?",
+        options: ["`Partial<User>`", "`Partial<Pick<User, 'email' | 'name'>>`", "`Pick<User, 'email' | 'name'>`", "`Omit<User, 'role' | 'id'>`"],
         answer: 1,
-        explain: "`Pick` chọn hai trường, `Partial` biến chúng thành optional để client gửi một phần. Chỉ `Pick` thì bắt buộc gửi cả hai."
+        explain: "`Pick` giới hạn đúng hai trường, `Partial` cho phép gửi một phần. `Partial<User>` cho phép cả `role`, mở đường tự nâng quyền. Chỉ `Pick` thì bắt gửi cả hai. `Omit` để lọt mọi trường khác, kể cả `passwordHash`."
       },
       {
-        q: "Với `const ROLES = ['a', 'b'] as const`, `(typeof ROLES)[number]` là kiểu gì?",
-        options: ["`string`", "`string[]`", "`'a' | 'b'`", "`number`"],
-        answer: 2,
-        explain: "`as const` giữ literal và tạo tuple readonly. Truy cập bằng `[number]` cho union các phần tử. Không có `as const` thì kết quả chỉ là `string`."
+        q: "Với `const SIZES = ['S', 'M']` (không có `as const`), `(typeof SIZES)[number]` là kiểu gì?",
+        options: ["`'S' | 'M'`", "`string`", "`string[]`", "`'S'`"],
+        answer: 1,
+        explain: "Không có `as const`, TypeScript coi đây là mảng chuỗi bất kỳ vì bạn còn có thể thêm phần tử, nên phần tử có kiểu `string`. Thêm `as const` thì mới ra `'S' | 'M'`. Đây là chỗ hay quên khi khai báo danh sách giá trị hợp lệ."
       },
       {
-        q: "`Exclude<'a' | 'b' | 'c', 'a'>` cho kết quả gì?",
-        options: ["`'a'`", "`'b' | 'c'`", "`never`", "`'a' | 'b' | 'c'`"],
+        q: "Hàm `getMe(): Omit<User, 'passwordHash'>` có thân là `return user;`, với `user` đọc từ database. Client nhận được gì?",
+        options: ["Đủ trường trừ `passwordHash`, vì kiểu trả về đã bỏ nó", "Cả `passwordHash`, vì kiểu không đổi dữ liệu lúc chạy", "Lỗi biên dịch, vì `user` thừa trường so với kiểu trả về", "Lỗi lúc chạy, vì `Omit` kiểm tra object trước khi trả"],
         answer: 1,
-        explain: "Conditional type phân phối trên từng thành viên union: `'a'` thành `never`, `'b'` và `'c'` giữ nguyên. Union với `never` bị bỏ đi."
+        explain: "Kiểu bị xoá trước khi chạy, nên object đi ra nguyên vẹn. `tsc` cũng không báo: kiểm tra trường thừa chỉ áp dụng cho object viết trực tiếp, không áp dụng cho biến. Phải tạo object mới chỉ gồm trường được phép."
       }
     ]
   },
@@ -1889,6 +1924,22 @@ type Open = Exclude<Status, "done">;             // "todo" | "doing"`
       { id: "eJXVEju3XLM", title: "The TSConfig Cheat Sheet", channel: "Matt Pocock", lang: "en", minutes: 6, embed: true }
     ],
     sections: [
+      {
+        h: "Cài phiên bản nào, và chạy tsc thế nào",
+        p: [
+          "`tsconfig.json` ở gốc dự án cho `tsc` biết file nào cần kiểm tra và kiểm tra chặt tới đâu. Có file này rồi thì chỉ cần `npx tsc --noEmit` để kiểm tra, `npx tsc` để build ra thư mục `dist`.",
+          "Khóa dùng `typescript@~6.0.2`. Bản mới nhất trên npm là dòng 7, được viết lại bằng Go và kiểm tra nhanh hơn nhiều, nhưng tới cuối 2026 thì typescript-eslint (chương 06) và Nest CLI (chương 03) vẫn cần bản 6.0. Cú pháp và mặc định trong khóa giống nhau ở cả hai bản. Muốn biết lúc bạn đọc đã khác chưa: `npm view typescript-eslint peerDependencies`."
+        ],
+        code: {
+          lang: "bash",
+          file: "terminal",
+          src: `npm i -D typescript@~6.0.2 @types/node@24
+npm pkg set scripts.typecheck="tsc --noEmit" scripts.build="tsc"
+npm run typecheck      # không in gì là đạt
+npm run build          # tạo dist/*.js
+node dist/main.js`
+        }
+      },
       {
         h: "strict: bật ngay từ ngày đầu",
         p: [
@@ -1919,6 +1970,8 @@ type Open = Exclude<Status, "done">;             // "todo" | "doing"`
     "noImplicitOverride": true,
     "noFallthroughCasesInSwitch": true,
     "verbatimModuleSyntax": true,
+    "erasableSyntaxOnly": true,
+    "rewriteRelativeImportExtensions": true,
     "skipLibCheck": true,
     "sourceMap": true
   },
@@ -1929,9 +1982,10 @@ type Open = Exclude<Status, "done">;             // "todo" | "doing"`
       {
         h: "module resolution và paths",
         p: [
-          "`module` và `moduleResolution` quyết định TypeScript hiểu import theo cách nào. Với code chạy trực tiếp trên Node, dùng `NodeNext`: TS tuân theo quy tắc ESM/CJS thật của Node, dựa vào trường `type` trong package.json, và yêu cầu đuôi `.js` trong import tương đối của ESM. Với code đi qua bundler (Vite, frontend), dùng `\"moduleResolution\": \"bundler\"`.",
-          "`paths` tạo alias như `@/modules/user`, với đường dẫn tính tương đối từ file tsconfig (không cần `baseUrl`; tùy chọn này đã bị deprecate từ TypeScript 6.0). Lưu ý quan trọng: `paths` chỉ ảnh hưởng tới việc kiểm tra kiểu, `tsc` không viết lại đường dẫn trong output. Khi chạy, Node sẽ không tìm thấy `@/...` trừ khi bạn dùng bundler, công cụ như `tsc-alias`, hoặc tính năng `imports` với tiền tố `#` trong package.json mà Node hỗ trợ sẵn.",
-          "Node bản mới (22.18+, 23.6+) chạy được file `.ts` trực tiếp bằng type stripping: chỉ xóa chú thích kiểu, không kiểm tra kiểu và không đọc tsconfig. Cơ chế này không hỗ trợ cú pháp TS sinh ra code như `enum` hay `namespace`; bật `erasableSyntaxOnly` để compiler cảnh báo sớm. Bạn vẫn cần `tsc --noEmit` trong CI để kiểm tra kiểu."
+          "`module` và `moduleResolution` quyết định TypeScript hiểu import theo cách nào. Với code chạy trực tiếp trên Node, dùng `NodeNext`: TS tuân theo quy tắc ESM/CJS thật của Node, dựa vào trường `type` trong package.json, và yêu cầu ghi đuôi file trong import tương đối của ESM. Với code đi qua bundler (Vite, frontend), dùng `\"moduleResolution\": \"bundler\"`.",
+          "`paths` tạo alias như `@/modules/user`, với đường dẫn tính tương đối từ file tsconfig (không cần `baseUrl`: bị đánh dấu bỏ ở 6.0 và đã gỡ hẳn ở 7.0). Lưu ý quan trọng: `paths` chỉ ảnh hưởng tới việc kiểm tra kiểu, `tsc` không viết lại đường dẫn trong output. Khi chạy, Node sẽ không tìm thấy `@/...` trừ khi bạn dùng bundler, công cụ như `tsc-alias`, hoặc tính năng `imports` với tiền tố `#` trong package.json mà Node hỗ trợ sẵn.",
+          "Node bản mới (22.18+, 23.6+) chạy được file `.ts` trực tiếp bằng type stripping: chỉ xóa chú thích kiểu, không kiểm tra kiểu và không đọc tsconfig. Cơ chế này chỉ xoá được, không sinh code, nên không nhận `enum`, `namespace`, và cách viết tắt `constructor(private readonly x: T)` (parameter property). Bật `erasableSyntaxOnly` để `tsc` báo sớm. Thay cho parameter property, khai báo field rồi gán trong constructor như các bài sau của chương này. Dự án NestJS từ chương 03 build bằng Nest CLI nên vẫn dùng dạng viết tắt.",
+          "Về đuôi file trong import: chạy thẳng `.ts` thì ghi `./date.ts`, và `rewriteRelativeImportExtensions` để `tsc` đổi thành `./date.js` khi build. Dự án NestJS ghi `./date.js` ngay từ đầu. Bài Modules giải thích vì sao."
         ],
         code: {
           lang: "json",
@@ -1943,6 +1997,19 @@ type Open = Exclude<Status, "done">;             // "todo" | "doing"`
   }
 }`
         }
+      },
+      {
+        h: "Chép tsconfig cũ gặp lỗi gì",
+        p: [
+          "Phần lớn hướng dẫn trên mạng viết cho TypeScript 4 và 5. Chép về dùng với bản 7 thì `tsc` từ chối, còn bản 6 thì cảnh báo. Cách sửa từng dòng:"
+        ],
+        list: [
+          "`\"baseUrl\": \".\"` (lỗi TS5102): xoá đi, `paths` tự tính từ vị trí file tsconfig.",
+          "`\"moduleResolution\": \"node\"` (TS5108): đổi thành `NodeNext` cho code chạy trên Node, `bundler` cho code đi qua Vite.",
+          "`\"target\": \"ES5\"` (TS5108): đổi thành `ES2023`; Node 24 hiểu hết.",
+          "`\"esModuleInterop\": false` (TS5108): xoá đi, bây giờ luôn bật.",
+          "`paths` ghi `\"src/*\"` không có `./` (TS5090): đổi thành `\"./src/*\"`."
+        ]
       }
     ],
     summary: [
@@ -1952,28 +2019,29 @@ type Open = Exclude<Status, "done">;             // "todo" | "doing"`
       "`paths` không đổi đường dẫn trong output; cần công cụ hoặc `imports` của package.json khi chạy."
     ],
     pitfalls: [
-      "Cấu hình `paths` rồi build ra code lỗi `Cannot find module '@/...'` khi chạy. Dùng subpath imports `#` hoặc công cụ viết lại đường dẫn.",
-      "Bật `skipLibCheck` rồi nghĩ code của mình cũng được bỏ qua kiểm tra. Cờ này chỉ bỏ qua file `.d.ts`.",
-      "Tắt strict trong dự án cũ cho nhanh rồi không bao giờ bật lại. Hãy bật dần theo từng thư mục hoặc từng cờ."
+      "Cấu hình `paths`, `tsc` không báo gì, rồi `node dist/main.js` báo `Cannot find package '@/modules'`. `tsc` không đổi alias. Dùng `imports` với tiền tố `#` trong package.json.",
+      "Thiếu `\"types\": [\"node\"]`. Triệu chứng: `Cannot find name 'process'` dù đã cài `@types/node`.",
+      "Tắt `strict` cho hết lỗi rồi không bao giờ bật lại. Lỗi `undefined` chuyển từ lúc viết code sang lúc khách dùng. Bật từng cờ một và sửa dần.",
+      "Chạy tốt bằng `node src/main.ts` nên không ai chạy `tsc`. Node không kiểm tra kiểu và không đọc tsconfig. Đưa `npm run typecheck` vào CI."
     ],
     quiz: [
       {
-        q: "Với `noUncheckedIndexedAccess`, `const first = users[0]` (users là `User[]`) có kiểu gì?",
-        options: ["`User`", "`User | undefined`", "`User[]`", "`any`"],
+        q: "Bật `noUncheckedIndexedAccess`, dòng `users[0].email` bỗng báo lỗi dù `users` là `User[]`. Sửa thế nào là đúng?",
+        options: ["Ghi `users[0]!.email`, vì mảng này lúc nào cũng có phần tử", "Kiểm tra `users[0]` khác `undefined` rồi mới đọc `email`", "Tắt cờ này đi, vì nó báo nhầm với mảng đã khai báo kiểu", "Ép `(users as User[])[0].email` để giữ lại kiểu cũ"],
         answer: 1,
-        explain: "Cờ này thêm `undefined` vào truy cập theo chỉ số vì mảng có thể rỗng. Không bật cờ thì kiểu là `User` và lỗi chỉ lộ ra khi chạy."
+        explain: "Mảng có thể rỗng, và cờ này nhắc bạn đúng chỗ đó. Dấu `!` chỉ làm `tsc` im, còn mảng rỗng thì vẫn nổ lúc chạy. Ép kiểu không đổi gì vì `users` vốn đã là `User[]`."
       },
       {
-        q: "Bạn cấu hình `paths: { '@/*': ['src/*'] }` và build bằng `tsc`. Điều gì xảy ra khi chạy `node dist/main.js`?",
+        q: "Bạn cấu hình `paths: { '@/*': ['./src/*'] }` và build bằng `tsc`. Điều gì xảy ra khi chạy `node dist/main.js`?",
         options: ["Chạy bình thường vì tsc viết lại alias thành đường dẫn tương đối", "Lỗi không tìm thấy module vì tsc giữ nguyên alias trong output", "tsc từ chối biên dịch vì alias `@/` không hợp lệ", "Chạy bình thường vì Node đọc `paths` trong tsconfig"],
         answer: 1,
-        explain: "`paths` chỉ giúp TypeScript kiểm tra kiểu. Output vẫn giữ nguyên `@/...`, và Node không đọc tsconfig nên không hiểu alias này."
+        explain: "`paths` chỉ giúp TypeScript kiểm tra kiểu. Output vẫn giữ nguyên `@/...`, và Node không đọc tsconfig nên không hiểu alias này. `tsc` không báo gì cả, nên lỗi chỉ lộ khi chạy bản đã build."
       },
       {
-        q: "Cờ nào KHÔNG được bật bởi `strict: true`?",
-        options: ["`strictNullChecks`", "`noImplicitAny`", "`noUncheckedIndexedAccess`", "`useUnknownInCatchVariables`"],
-        answer: 2,
-        explain: "`noUncheckedIndexedAccess` phải bật riêng. Ba cờ còn lại đều nằm trong nhóm strict."
+        q: "Dự án đã có `strict: true`. Lỗi nào sau đây vẫn lọt qua `tsc`?",
+        options: ["Gọi hàm nhận `string` bằng một giá trị có thể `null`", "Đọc `rates['JPY'].toFixed(2)` khi không có khoá `JPY`", "Tham số không ghi kiểu nên bị hiểu ngầm là `any`", "Dùng `err.message` trong `catch (err)` mà không kiểm tra"],
+        answer: 1,
+        explain: "`strict` không gồm `noUncheckedIndexedAccess`, nên truy cập theo khoá được coi là luôn có giá trị. Phải bật cờ đó riêng. Ba lỗi kia đều bị chặn bởi `strictNullChecks`, `noImplicitAny` và `useUnknownInCatchVariables`, đều nằm trong `strict`."
       }
     ]
   },
@@ -1986,13 +2054,14 @@ type Open = Exclude<Status, "done">;             // "todo" | "doing"`
       {
         h: "Vì sao kiểu TypeScript không đủ",
         p: [
-          "Kiểu TypeScript bị xóa khi biên dịch. Lúc chạy, `req.body` chỉ là dữ liệu client gửi lên, có thể thiếu trường, sai kiểu, hoặc chứa trường độc hại. Viết `const dto = req.body as CreateUserDto` chỉ làm compiler im lặng, không kiểm tra gì cả.",
+          "Kiểu TypeScript bị xoá khi chạy. Dữ liệu client gửi lên (từ chương 03 bạn sẽ thấy nó ở `req.body`) có thể thiếu trường, sai kiểu, hoặc cố tình thêm trường như `role: 'admin'`. Viết `const dto = body as CreateUserDto` chỉ làm `tsc` im lặng, không kiểm tra gì cả.",
           "Mọi dữ liệu đi qua ranh giới hệ thống cần validate lúc chạy: body, query, params của request, biến môi trường, response của API bên thứ ba, message từ queue, file JSON đọc từ đĩa, và cả output của LLM. Nguyên tắc: 'parse, don't validate', tức biến dữ liệu `unknown` thành dữ liệu có kiểu chắc chắn ngay tại cổng vào, bên trong hệ thống không phải kiểm tra lại."
         ]
       },
       {
         h: "Zod: một schema, cả validate lẫn kiểu",
         p: [
+          "Zod là một thư viện, cài bằng `npm i zod`.",
           "Zod cho bạn khai báo schema bằng code. Từ schema, bạn vừa validate được dữ liệu lúc chạy, vừa suy ra được kiểu TypeScript bằng `z.infer`. Không còn cảnh interface và logic validate bị lệch nhau.",
           "`schema.parse(x)` trả dữ liệu đã được kiểm tra hoặc ném `ZodError`. `schema.safeParse(x)` không ném mà trả `{ success, data }` hoặc `{ success, error }`, hợp khi bạn muốn tự trả lỗi 400. Mặc định object schema loại bỏ các key không khai báo, giúp chặn việc client gửi thêm trường như `role: 'admin'`. Muốn báo lỗi khi có key lạ thay vì âm thầm bỏ đi, dùng `z.strictObject({...})`.",
           "Ví dụ dưới đây viết theo Zod 4 (bản hiện hành): các định dạng chuỗi là hàm cấp cao như `z.email()`, `z.url()`, và lỗi được gom theo trường bằng `z.flattenError()`. Tài liệu và bài viết cũ dùng Zod 3 với cú pháp `z.string().email()` và `error.flatten()`; cú pháp cũ vẫn chạy nhưng đã bị đánh dấu deprecated. Lưu ý `z.coerce.number()` dùng `Number(x)`, nên chuỗi rỗng `\"\"` thành `0` chứ không báo lỗi."
@@ -2015,14 +2084,19 @@ export function parseCreateUser(body: unknown) {
     return { ok: false as const, issues: z.flattenError(result.error).fieldErrors };
   }
   return { ok: true as const, value: result.data }; // value có kiểu CreateUserDto
-}`
+}
+
+console.log(parseCreateUser({ email: "an@x.vn", name: "  An ", age: "20", role: "admin" }));
+// { ok: true, value: { email: 'an@x.vn', name: 'An', age: 20 } }: đã cắt khoảng trắng, đổi số, bỏ role
+console.log(parseCreateUser({ email: "an", name: "" }));
+// { ok: false, issues: { email: [ 'Invalid email address' ], name: [ 'Too small: ...' ] } }`
         }
       },
       {
         h: "Validate biến môi trường khi khởi động",
         p: [
           "Một ứng dụng đọc `process.env.DATABASE_URL` rải rác khắp nơi sẽ chỉ phát hiện cấu hình sai khi đoạn code đó chạy, có khi là lúc đang phục vụ người dùng. Hãy validate toàn bộ biến môi trường một lần khi khởi động và cho process dừng ngay nếu thiếu (fail fast).",
-          "Các lựa chọn khác gồm Valibot (nhỏ gọn hơn), ArkType, hoặc `class-validator` trong hệ sinh thái NestJS. Nguyên lý giống nhau: ranh giới nào cũng có schema."
+          "Viết schema cho biến môi trường có ba bẫy, đoạn code dưới đã tránh cả ba. `z.url()` chấp nhận `localhost:5432/db` vì nó coi `localhost:` là giao thức, nên phải chỉ rõ `protocol`. `PORT=` để trống thành số 0 và server nghe ở một cổng ngẫu nhiên, nên cần `min(1)`. Đặt mặc định `development` cho `NODE_ENV` thì khi quên cấu hình trên production, ứng dụng âm thầm chạy ở chế độ phát triển, nên ở đây bắt buộc phải khai báo."
         ],
         code: {
           lang: "typescript",
@@ -2030,13 +2104,29 @@ export function parseCreateUser(body: unknown) {
           src: `import { z } from "zod";
 
 const EnvSchema = z.object({
-  NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
-  PORT: z.coerce.number().int().default(3000),
-  DATABASE_URL: z.url(),
+  NODE_ENV: z.enum(["development", "test", "production"]),
+  PORT: z.coerce.number().int().min(1).max(65535).default(3000),
+  DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
   JWT_SECRET: z.string().min(32),
 });
 
-export const env = EnvSchema.parse(process.env); // sai cấu hình: dừng ngay khi khởi động`
+export function loadEnv(source: Record<string, string | undefined>) {
+  const r = EnvSchema.safeParse(source);
+  if (r.success) return r.data;
+  const lines = r.error.issues.map((i) => "  " + i.path.join(".") + ": " + i.message);
+  throw new Error("Cấu hình sai:\\n" + lines.join("\\n")); // chỉ in tên biến, không in giá trị bí mật
+}
+
+// Trong ứng dụng thật: export const env = loadEnv(process.env);
+try {
+  loadEnv({ NODE_ENV: "production", PORT: "", DATABASE_URL: "localhost:5432/db", JWT_SECRET: "ngan" });
+} catch (e) {
+  if (e instanceof Error) console.log(e.message);
+}
+// Cấu hình sai:
+//   PORT: Too small: expected number to be >=1
+//   DATABASE_URL: Invalid URL
+//   JWT_SECRET: Too small: expected string to have >=32 characters`
         }
       }
     ],
@@ -2047,28 +2137,322 @@ export const env = EnvSchema.parse(process.env); // sai cấu hình: dừng ngay
       "Validate biến môi trường khi khởi động để fail fast."
     ],
     pitfalls: [
-      "Validate xong nhưng vẫn dùng `req.body` gốc thay vì `result.data`, làm mất tác dụng loại bỏ trường thừa và coerce.",
-      "Dùng `z.number()` cho query string rồi luôn bị lỗi vì query là chuỗi. Dùng `z.coerce.number()` ở những chỗ này.",
-      "Trả nguyên thông báo lỗi nội bộ cho client khi validate response của API bên thứ ba thất bại. Lỗi đó nên được log và trả 502 hoặc 500, không phải 400."
+      "Validate xong nhưng vẫn dùng `body` gốc thay vì `result.data`. Trường `role: 'admin'` đi thẳng vào database dù schema đã bỏ nó.",
+      "Dùng `z.number()` cho tham số trên URL. Luôn lỗi, vì tham số URL là chuỗi. Dùng `z.coerce.number()`, và nhớ nó biến chuỗi rỗng thành 0.",
+      "Nhắn thẳng lỗi khi phản hồi của bên thứ ba sai schema về cho người dùng. Đó không phải lỗi của họ: ghi log và báo lỗi phía mình (502), không phải 400.",
+      "Đọc `process.env.X` rải rác khắp nơi. Thiếu một biến thì ứng dụng chạy tốt cả tuần, tới lúc ai đó bấm nút xuất hoá đơn mới hỏng."
     ],
     quiz: [
       {
-        q: "Vì sao `const dto = req.body as CreateUserDto` không an toàn?",
-        options: ["`as` sinh thêm code kiểm tra làm chậm mỗi request", "`as` chỉ đổi kiểu với compiler, không kiểm tra dữ liệu lúc chạy", "`as` âm thầm xóa các trường không có trong DTO", "`as` chỉ hoạt động khi DTO được khai báo bằng class"],
+        q: "`const dto = body as CreateOrderDto; total += dto.qty * price;`. Client gửi `{ \"qty\": \"2\" }` thiếu `price`. Chuyện gì xảy ra?",
+        options: ["`as` ném lỗi vì `qty` là chuỗi chứ không phải số", "Chạy tiếp, `total` thành `NaN` và có thể được lưu lại", "`as` tự đổi `\"2\"` thành số và đặt `price` bằng 0", "`tsc` chặn lại vì biết client gửi thiếu trường"],
         answer: 1,
-        explain: "Type assertion chỉ là cách bạn nói với compiler 'tin tôi đi'. Dữ liệu thực vẫn có thể sai hoàn toàn. Nó không xóa trường và không ảnh hưởng tốc độ."
+        explain: "`as` không sinh ra dòng code nào lúc chạy. `\"2\" * undefined` là `NaN`, và `NaN` lan vào mọi phép cộng sau đó. `tsc` chỉ đọc code của bạn, không thấy dữ liệu client gửi."
       },
       {
-        q: "`z.infer<typeof Schema>` dùng để làm gì?",
-        options: ["Validate dữ liệu lúc chạy và ném `ZodError` khi sai", "Suy ra kiểu TypeScript từ schema, khỏi viết interface riêng", "Sinh tài liệu OpenAPI từ schema cho endpoint", "Chuyển schema thành câu lệnh `CREATE TABLE`"],
+        q: "Bạn có `UserSchema` viết bằng Zod và một `interface User` viết tay. Thêm trường `phone` vào interface mà quên schema. Hậu quả?",
+        options: ["`tsc` báo ngay vì hai khai báo cùng nói về `User`", "`phone` bị schema bỏ mất, code thấy `undefined`", "Zod tự nhận trường mới từ interface khi chạy lại", "Mọi request có `phone` đều bị từ chối với lỗi 400"],
         answer: 1,
-        explain: "`z.infer` hoạt động ở mức kiểu, lấy ra kiểu TS tương ứng với schema. Validate lúc chạy là việc của `parse`/`safeParse`."
+        explain: "`z.object` bỏ các khoá không khai báo, nên `phone` biến mất trong im lặng. Hai khai báo độc lập nên `tsc` không so chúng. Dùng `type User = z.infer<typeof UserSchema>` thì chỉ còn một nơi để sửa. Bị từ chối chỉ khi dùng `z.strictObject`."
       },
       {
-        q: "Lợi ích của việc validate biến môi trường ngay khi khởi động là gì?",
-        options: ["Đọc `process.env` sau đó nhanh hơn nhờ được cache", "Cấu hình sai lộ ra ngay lúc khởi động thay vì giữa lúc phục vụ", "Không cần file `.env` hay secret manager nữa", "Giá trị biến môi trường được mã hóa trong bộ nhớ"],
+        q: "Ứng dụng deploy với `JWT_SECRET` để trống. Đội muốn biết ngay lúc deploy, không phải khi khách đăng nhập. Làm thế nào?",
+        options: ["Bọc `try/catch` quanh đoạn ký token và ghi log khi lỗi", "Kiểm tra mọi biến môi trường lúc khởi động, sai thì thoát", "Đặt giá trị mặc định cho `JWT_SECRET` trong code", "Đọc `process.env.JWT_SECRET` lại ở mỗi lần đăng nhập"],
         answer: 1,
-        explain: "Fail fast giúp lỗi lộ ra sớm, thường ngay ở bước deploy hoặc health check. Nó không mã hóa gì và không thay thế nguồn cấu hình."
+        explain: "Kiểm tra một lần khi khởi động và thoát ngay thì bước deploy hỏng, bản cũ vẫn chạy, khách không bị ảnh hưởng. Giá trị mặc định cho khoá bí mật còn nguy hiểm hơn: ai đọc code cũng ký được token."
+      }
+    ]
+  },
+
+  "p01.m1.t6": {
+    sections: [
+      {
+        h: "Chương trình dòng lệnh nói chuyện bằng gì",
+        p: [
+          "Một chương trình dòng lệnh (CLI) nhận chữ gõ sau tên lệnh, in kết quả, rồi thoát. Script và CI gọi nó cũng như người. Muốn dùng được với cả hai, nó phải giữ bốn quy ước:",
+          "Node đưa mọi thứ gõ sau tên lệnh vào `process.argv`. Hai phần tử đầu là đường dẫn của Node và của file, nên tham số thật bắt đầu từ `process.argv.slice(2)`."
+        ],
+        list: [
+          "Kết quả đi ra stdout (`console.log`). Lời báo lỗi đi ra stderr (`console.error`), để `lệnh > file.txt` không lẫn lỗi vào dữ liệu.",
+          "Mã thoát (exit code) 0 là thành công, khác 0 là hỏng. CI và `&&` trong Bash chỉ nhìn con số này. Khóa dùng: 1 là làm không được, 2 là gõ sai cách.",
+          "Lỗi do người dùng thì in một câu dễ hiểu, không đổ cả stack trace ra màn hình.",
+          "Đặt `process.exitCode = 1` rồi để chương trình tự kết thúc. `process.exit(1)` cắt ngang, có thể mất phần chữ chưa kịp in."
+        ]
+      },
+      {
+        h: "Đọc và ghi file JSON cho an toàn",
+        p: [
+          "Lần chạy đầu tiên chưa có file. Đó không phải lỗi: Node ném lỗi có `code` là `ENOENT` và ta coi như danh sách rỗng. Mọi lỗi khác thì ném tiếp. Nếu bạn gộp tất cả thành `catch { return [] }`, một file bị hỏng sẽ được coi là rỗng, và lần ghi kế tiếp xoá sạch dữ liệu của người dùng.",
+          "Ghi thẳng `writeFile` lên file thật cũng nguy hiểm. Nó cắt file về rỗng rồi mới ghi; mất điện hay bấm Ctrl+C đúng lúc đó thì còn lại nửa file. Cách an toàn: ghi xong hẳn ra file tạm cùng thư mục, rồi `rename` đè lên file thật. Đổi tên là một thao tác trọn vẹn: người khác thấy hoặc bản cũ, hoặc bản mới, không bao giờ thấy nửa chừng (ghi nguyên tử, atomic write).",
+          "File tạm phải nằm cùng thư mục, vì `rename` không đi qua được hai ổ đĩa khác nhau."
+        ],
+        code: {
+          lang: "typescript",
+          file: "src/store.ts",
+          src: `import { readFile, rename, writeFile } from "node:fs/promises";
+
+export interface Expense { id: number; amount: number; note: string }
+
+export async function load(file: string): Promise<Expense[]> {
+  let text: string;
+  try {
+    text = await readFile(file, "utf8");
+  } catch (err) {
+    if (err instanceof Error && "code" in err && err.code === "ENOENT") return []; // lần chạy đầu: chưa có file
+    throw err;                                                                    // lỗi khác (không có quyền...): đừng giấu
+  }
+  try {
+    return JSON.parse(text) as Expense[]; // bản tối giản: dự án thật kiểm tra hình dạng bằng Zod
+  } catch (err) {
+    throw new Error(\`\${file} không phải JSON hợp lệ, không ghi đè lên nó\`, { cause: err });
+  }
+}
+
+export async function save(file: string, items: Expense[]): Promise<void> {
+  const tmp = \`\${file}.\${process.pid}.tmp\`;
+  await writeFile(tmp, JSON.stringify(items, null, 2)); // ghi xong hẳn ra file tạm
+  await rename(tmp, file);                              // rồi mới đổi tên đè lên file thật
+}`
+        }
+      },
+      {
+        h: "Ghép lại: tham số, lệnh con, mã thoát",
+        p: [
+          "`parseArgs` có sẵn trong Node, tách tham số thành hai nhóm: `positionals` là các từ đứng theo vị trí, `values` là các cờ dạng `--min 50000`. Gặp cờ lạ nó ném lỗi có `code` bắt đầu bằng `ERR_PARSE_ARGS_`. Ở bản tối giản dưới đây lỗi đó rơi vào mã 1; trong dự án chương bạn phải đổi thành mã 2 vì đó là gõ sai cách.",
+          "Hàm `main` nhận `argv` và trả về mã thoát thay vì tự đụng vào `process`. Nhờ vậy test gọi được `main([\"add\", \"5\", \"x\"])` mà không phải chạy cả tiến trình."
+        ],
+        code: {
+          lang: "typescript",
+          file: "src/cli.ts",
+          src: `#!/usr/bin/env node
+import { parseArgs } from "node:util";
+import { load, save } from "./store.ts";
+
+const FILE = "chi-tieu.json";
+const USAGE = \`Cách dùng:
+  chi-tieu add <số tiền> <ghi chú>
+  chi-tieu list [--min <số tiền>]\`;
+
+async function main(argv: string[]): Promise<number> {
+  const { values, positionals } = parseArgs({
+    args: argv, allowPositionals: true,
+    options: { min: { type: "string" } },
+  });
+  const [command, amountText, note] = positionals;
+
+  if (command === "add") {
+    const amount = Number(amountText);
+    if (!Number.isInteger(amount) || amount <= 0 || !note?.trim()) {
+      console.error(USAGE);
+      return 2;                                     // người dùng gõ sai cách
+    }
+    const items = await load(FILE);
+    const id = Math.max(0, ...items.map((x) => x.id)) + 1;
+    await save(FILE, [...items, { id, amount, note: note.trim() }]);
+    console.log(\`Đã ghi #\${id}\`);
+    return 0;
+  }
+  if (command === "list") {
+    const min = Number(values.min ?? 0);
+    for (const x of await load(FILE)) if (x.amount >= min) console.log(\`\${x.id}\\t\${x.amount}\\t\${x.note}\`);
+    return 0;
+  }
+  console.error(USAGE);
+  return 2;
+}
+
+try {
+  process.exitCode = await main(process.argv.slice(2));
+} catch (err) {
+  console.error("Lỗi:", err instanceof Error ? err.message : err); // không in cả stack cho người dùng
+  process.exitCode = 1;
+}`
+        }
+      },
+      {
+        h: "Chạy thử, rồi biến thành một lệnh thật",
+        p: [
+          "Trường `bin` trong package.json nối tên lệnh với file. Dòng đầu `#!/usr/bin/env node` cho Linux và macOS biết phải chạy file bằng Node; trên Windows npm tự tạo file `.cmd` bọc ngoài. `bin` phải trỏ tới file `.js` đã build: Node không chịu xoá kiểu cho file `.ts` nằm trong `node_modules`.",
+          "`npm link` đăng ký lệnh trên máy bạn để thử. Trước khi đưa lên npm, chạy `npm publish --dry-run` xem danh sách file sẽ bị công khai; thêm `\"files\": [\"dist\"]` để không đẩy nhầm dữ liệu và file cấu hình."
+        ],
+        code: {
+          lang: "bash",
+          file: "terminal",
+          src: `node src/cli.ts add 35000 "Cà phê sáng"   # Đã ghi #1
+node src/cli.ts add 120000 "Xăng xe"      # Đã ghi #2
+node src/cli.ts list --min 50000          # 2  120000  Xăng xe
+node src/cli.ts add abc; echo "mã $?"     # in cách dùng, mã 2   (PowerShell: $LASTEXITCODE)
+
+# Mô phỏng file hỏng: dữ liệu cũ không được mất
+echo "{hỏng" > chi-tieu.json
+node src/cli.ts add 1 "thử"; echo "mã $?" # Lỗi: chi-tieu.json không phải JSON hợp lệ..., mã 1
+cat chi-tieu.json                         # vẫn là {hỏng
+
+# Cài thành lệnh trên máy mình
+npm pkg set bin.chi-tieu=dist/cli.js files[0]=dist
+npm run build && npm link
+chi-tieu list
+npm unlink -g chi-tieu                    # gỡ ra (đúng tên trong package.json)`
+        }
+      }
+    ],
+    summary: [
+      "Tham số nằm ở `process.argv.slice(2)`; `parseArgs` tách cờ và từ theo vị trí.",
+      "Kết quả ra stdout, lỗi ra stderr, mã thoát 0/1/2; dùng `process.exitCode` thay cho `process.exit()`.",
+      "Chưa có file (`ENOENT`) là danh sách rỗng; file hỏng thì dừng, không bao giờ ghi đè.",
+      "Ghi file tạm cùng thư mục rồi `rename` để không bao giờ còn nửa file.",
+      "`main(argv)` trả về mã thoát thì test được mà không cần chạy tiến trình; `bin` trỏ tới file đã build."
+    ],
+    pitfalls: [
+      "`catch { return []; }` khi đọc file. File hỏng vì một dấu phẩy, lần `add` kế tiếp ghi đè và mất toàn bộ dữ liệu. Chỉ bắt `ENOENT`.",
+      "In lỗi bằng `console.log` và thoát mã 0. CI báo xanh trong khi lệnh đã hỏng.",
+      "Lấy id mới bằng `items.length + 1`. Xoá một dòng ở giữa rồi thêm mới là trùng id. Lấy số lớn nhất cộng một, hoặc lưu số kế tiếp trong file.",
+      "Đường dẫn dữ liệu tính theo thư mục đang đứng (`chi-tieu.json`), nên chạy ở thư mục khác thấy trống. Đó là một lựa chọn, hãy ghi rõ trong hướng dẫn dùng.",
+      "Quên đặt nháy quanh tham số có khoảng trắng: `add 35000 Cà phê sáng` thành bốn từ, ghi chú chỉ còn \"Cà\"."
+    ],
+    quiz: [
+      {
+        q: "Trong CI có dòng `node cli.js import data.csv && node cli.js report`. File `data.csv` hỏng, `cli.js` in lỗi bằng `console.error` rồi kết thúc bình thường. Chuyện gì xảy ra?",
+        options: ["`report` không chạy, vì có chữ in ra stderr", "`report` vẫn chạy, vì mã thoát vẫn là 0", "CI dừng lại, vì `import` không in gì ra stdout", "`report` chạy trước vì `&&` chạy song song hai lệnh"],
+        answer: 1,
+        explain: "`&&` chỉ nhìn mã thoát. In ra stderr không đổi mã thoát, nên báo cáo được tạo từ dữ liệu thiếu mà CI vẫn xanh. Phải đặt `process.exitCode = 1` khi hỏng."
+      },
+      {
+        q: "Người dùng bấm Ctrl+C đúng lúc chương trình đang `writeFile` thẳng lên `data.json`. Lần chạy sau có thể gặp gì?",
+        options: ["File cũ còn nguyên, vì `writeFile` chỉ thay khi ghi xong", "File trống hoặc còn một nửa, `JSON.parse` báo lỗi", "Hệ điều hành tự khôi phục lại bản trước đó của file", "File có cả nội dung cũ lẫn mới, nối tiếp nhau"],
+        answer: 1,
+        explain: "`writeFile` cắt file về rỗng rồi ghi dần. Bị ngắt giữa chừng thì còn phần dở. Hành vi \"chỉ thay khi xong\" là thứ bạn phải tự tạo bằng cách ghi file tạm rồi `rename`."
+      },
+      {
+        q: "Hàm đọc dữ liệu viết `try { return JSON.parse(await readFile(f, 'utf8')); } catch { return []; }`. Vì sao nguy hiểm khi có lệnh ghi?",
+        options: ["Lần chạy đầu chưa có file nên hàm luôn trả mảng rỗng", "File hỏng bị coi là rỗng, lần ghi sau xoá hết dữ liệu", "`catch` không có tên biến lỗi nên là sai cú pháp", "`readFile` không đọc được tiếng Việt nên luôn vào `catch`"],
+        answer: 1,
+        explain: "Chưa có file thì trả rỗng là đúng. Nguy hiểm ở chỗ file có dữ liệu nhưng hỏng nhẹ, hoặc không có quyền đọc, cũng bị coi là rỗng; ghi đè một lần là mất hết. Chỉ bắt `ENOENT`, còn lại ném tiếp. `catch` không tên biến là cú pháp hợp lệ."
+      }
+    ]
+  },
+
+  "p01.m1.t7": {
+    sections: [
+      {
+        h: "Vì sao viết test ngay từ bây giờ",
+        p: [
+          "Tới giờ bạn kiểm tra code bằng cách in ra và nhìn. Cách đó chỉ đúng lúc bạn đang nhìn. Tuần sau sửa một dòng, không ai nhìn lại mười trường hợp cũ. Test là đoạn code gọi code của bạn và so kết quả giúp bạn, mỗi lần sửa chạy lại trong vài giây.",
+          "Khóa dùng Vitest. Nó đọc được TypeScript, tự tìm mọi file tên kết thúc bằng `.test.ts`. Chương 06 dạy sâu về kiểm thử; bài này đủ cho dự án của chương."
+        ],
+        code: {
+          lang: "bash",
+          file: "terminal",
+          src: `npm i -D vitest
+npm pkg set scripts.test="vitest run"
+npm test                                  # chạy hết một lần rồi thoát
+npx vitest                                # chạy lại mỗi khi bạn lưu file
+npx vitest run src/discount.test.ts       # chỉ một file
+npx vitest run -t "làm tròn"              # chỉ các test có chữ này trong tên`
+        }
+      },
+      {
+        h: "Hình dạng của một test",
+        p: [
+          "`it(tên, hàm)` là một test. `expect(kết_quả).toBe(giá_trị)` so sánh; sai thì ném lỗi và test đỏ. `describe` gom các test cùng nói về một thứ. Đặt tên test bằng câu mô tả hành vi, để khi đỏ, đọc tên là biết cái gì hỏng.",
+          "`toBe` so như `===`, nên hai object giống nhau vẫn khác. So object và mảng dùng `toEqual`. Test một hàm phải ném lỗi thì đưa vào `expect` một hàm bọc ngoài: `expect(() => discounted(1, 120))`. Gọi thẳng thì lỗi nổ trước khi `expect` kịp nhận. Với hàm async, dùng `await expect(promise).rejects.toThrow(...)`."
+        ],
+        code: {
+          lang: "typescript",
+          file: "src/discount.ts và src/discount.test.ts",
+          src: `// ----- src/discount.ts -----
+export function discounted(price: number, percent: number): number {
+  if (percent < 0 || percent > 100) throw new RangeError("percent phải từ 0 tới 100");
+  return Math.round(price * (1 - percent / 100));
+}
+
+// ----- src/discount.test.ts -----
+import { describe, expect, it } from "vitest";
+import { discounted } from "./discount.ts";
+
+describe("discounted", () => {
+  it("giảm đúng phần trăm và làm tròn tới đồng", () => {
+    expect(discounted(99_995, 10)).toBe(89_996);
+  });
+  it("giữ nguyên giá khi giảm 0%", () => {
+    expect(discounted(50_000, 0)).toBe(50_000);
+  });
+  it("từ chối phần trăm ngoài khoảng 0 tới 100", () => {
+    expect(() => discounted(50_000, 120)).toThrow("0 tới 100");
+  });
+});`
+        }
+      },
+      {
+        h: "Đọc test đỏ",
+        p: [
+          "Đổi `Math.round` thành `Math.floor` rồi chạy lại. Đọc ba thứ: tên test hỏng, dòng `Expected` và `Received` (mong đợi và nhận được), và vị trí trong file test. Từ đó suy ra: kết quả thấp hơn 1 đồng, chỉ ở số lẻ, vậy là chuyện làm tròn.",
+          "Test chưa từng đỏ thì chưa đáng tin. Nếu test đầu tiên dùng giá 100.000 thay cho 99.995, đổi `round` thành `floor` nó vẫn xanh, tức là nó không canh giữ việc làm tròn. Viết test xong, sửa hỏng code một chút xem nó có đỏ không, rồi sửa lại."
+        ],
+        code: {
+          lang: "text",
+          file: "npm test (rút gọn)",
+          src: ` ❯ src/discount.test.ts (3 tests | 1 failed)
+   × discounted > giảm đúng phần trăm và làm tròn tới đồng
+     → expected 89995 to be 89996 // Object.is equality
+   ✓ discounted > giữ nguyên giá khi giảm 0%
+   ✓ discounted > từ chối phần trăm ngoài khoảng 0 tới 100
+
+- Expected
++ Received
+- 89996
++ 89995
+ ❯ src/discount.test.ts:6:36
+
+      Tests  1 failed | 2 passed (3)`
+        }
+      },
+      {
+        h: "Chọn trường hợp nào để test",
+        p: [
+          "Không cần test mọi con số. Chọn những chỗ mà code có thể rẽ hướng khác:"
+        ],
+        list: [
+          "Một trường hợp bình thường, tính tay ra kết quả. Đừng chép kết quả từ chính chương trình.",
+          "Đúng biên và sát hai bên biên: miễn phí ship từ 500.000 thì thử 499.999, 500.000.",
+          "Rỗng và không có: mảng rỗng, chuỗi rỗng, `undefined`, không tìm thấy.",
+          "Đầu vào sai phải bị từ chối, và từ chối đúng lý do.",
+          "Mỗi lỗi từng gặp thật: viết test tái hiện nó trước, thấy đỏ, rồi mới sửa code."
+        ]
+      }
+    ],
+    summary: [
+      "`npm i -D vitest`, file tên `*.test.ts`, `vitest run` để chạy một lần.",
+      "`toBe` so giá trị đơn, `toEqual` so object và mảng, `expect(() => f()).toThrow()` cho hàm ném lỗi.",
+      "Test đỏ: đọc tên test, `Expected`, `Received`, rồi vị trí.",
+      "Test đáng tin là test đã từng đỏ khi code sai.",
+      "Test trường hợp thường, biên, rỗng, đầu vào sai, và mỗi lỗi từng gặp."
+    ],
+    pitfalls: [
+      "Quên `await` trước `expect(...).rejects`. Test kết thúc trước khi so sánh nên luôn xanh.",
+      "Viết `expect(f(-1)).toThrow()`. Lỗi nổ trước khi `expect` chạy, test đỏ với thông báo khó hiểu. Bọc bằng `() => f(-1)`.",
+      "Dùng `toBe` cho object: `expected { a: 1 } to be { a: 1 }`. Hai object khác tham chiếu, dùng `toEqual`.",
+      "Chép kết quả chương trình in ra vào test. Code đang sai thì test khoá luôn cái sai đó lại.",
+      "Các test dùng chung một biến ở ngoài. Chạy riêng thì xanh, chạy cả file thì đỏ. Tạo dữ liệu mới trong từng test."
+    ],
+    quiz: [
+      {
+        q: "Hàm `shippingFee(total)` miễn phí từ 500.000. Bộ test có 100.000 và 900.000, đều xanh. Ai đó đổi `>=` thành `>`. Test báo gì?",
+        options: ["Đỏ ở 900.000, vì điều kiện miễn phí đã thay đổi", "Vẫn xanh hết, vì không có test nào ở đúng 500.000", "Đỏ ở cả hai, vì Vitest phát hiện code đã bị sửa", "Báo cảnh báo thiếu test cho giá trị biên"],
+        answer: 1,
+        explain: "Đổi `>=` thành `>` chỉ khác ở đúng 500.000. Không có test ở biên thì lỗi lọt qua, và khách mua đúng 500.000 bị tính phí. Vitest không tự biết code đổi hay thiếu ca nào."
+      },
+      {
+        q: "Test này luôn xanh dù `loadOrder` không hề ném lỗi: `it('báo lỗi', () => { expect(loadOrder('x')).rejects.toThrow(); })`. Vì sao?",
+        options: ["`rejects` chỉ dùng được với hàm không phải async", "Thiếu `await` nên test xong trước khi kiểm tra chạy", "`toThrow` không có tham số nên chấp nhận mọi kết quả", "Tên test phải bắt đầu bằng `should` mới được tính"],
+        answer: 1,
+        explain: "Không có `await` thì hàm test kết thúc ngay và được tính là đạt, phần kiểm tra chạy sau không ai chờ. Thêm `async` và `await`. `toThrow()` không tham số vẫn đòi phải có lỗi."
+      },
+      {
+        q: "Khách báo: mua 3 món giá 33.333, giảm 10% thì hoá đơn lệch 1 đồng. Nên làm theo thứ tự nào?",
+        options: ["Sửa công thức, thử lại bằng tay, rồi báo khách đã xong", "Viết test với đúng số liệu đó, thấy đỏ, sửa cho xanh", "Viết test sau khi sửa, lấy kết quả mới làm đáp án", "Tăng sai số cho phép trong test hiện có lên 1 đồng"],
+        answer: 1,
+        explain: "Test đỏ trước chứng minh bạn đã tái hiện đúng lỗi; xanh sau chứng minh đã sửa. Viết test sau khi sửa và chép kết quả mới thì không biết kết quả đó có đúng không. Nới sai số là giấu lỗi."
       }
     ]
   },

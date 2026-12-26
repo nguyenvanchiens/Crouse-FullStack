@@ -7,10 +7,25 @@ Object.assign(window.LESSON_CONTENT, {
     ],
     sections: [
       {
+        h: "Vài từ sẽ gặp suốt khóa học",
+        p: [
+          "Hình dung một quán ăn. Khách gọi món, người phục vụ ghi lại, đưa vào bếp, bếp lấy nguyên liệu từ kho rồi nấu. Phần mềm web chạy y như vậy, chỉ khác tên gọi. Đọc một lượt, chưa cần nhớ hết, gặp lại thì quay về đây."
+        ],
+        list: [
+          "Client: phía gọi món, thường là trình duyệt hoặc ứng dụng trên điện thoại. Server: máy luôn bật, chờ và phục vụ.",
+          "Request là một lần gọi món, response là món trả ra. Backend là phần chạy ở phía server.",
+          "API là thực đơn: danh sách những việc phần mềm khác được phép yêu cầu, ví dụ \"lấy danh sách đơn hàng\".",
+          "JSON là cách viết dữ liệu thành chữ để hai phần mềm hiểu nhau, ví dụ `{\"mon\": \"phở\", \"soLuong\": 2}`.",
+          "Database (viết tắt DB) là kho có sổ sách: nơi lưu dữ liệu lâu dài. Query (truy vấn) là một câu hỏi gửi vào kho.",
+          "Cache là chỗ để sẵn thứ hay dùng cho gần tay. Redis là phần mềm cache phổ biến.",
+          "Độ trễ là thời gian chờ từ lúc hỏi tới lúc có câu trả lời, tính bằng mili giây (ms). 1 giây = 1.000 ms, 1 ms = 1.000 µs, 1 µs = 1.000 ns."
+        ]
+      },
+      {
         h: "Bốn thành phần bạn cần hình dung",
         p: [
           "CPU là nơi thực thi lệnh. Nó rất nhanh nhưng chỉ làm việc được với dữ liệu nằm gần nó: thanh ghi và các tầng cache L1, L2, L3. RAM là bộ nhớ làm việc, lớn hơn cache nhiều nhưng chậm hơn khoảng vài chục đến hàng trăm lần. Disk (SSD, HDD) giữ dữ liệu lâu dài, mất điện không mất, nhưng lại chậm hơn RAM hàng nghìn lần.",
-          "I/O (Input/Output) là mọi thao tác trao đổi dữ liệu với bên ngoài CPU và RAM: đọc file, ghi log, gọi database qua mạng, gọi API bên thứ ba. Đây chính là phần tốn thời gian nhất trong một request backend."
+          "I/O (Input/Output) là mọi thao tác trao đổi dữ liệu với bên ngoài CPU và RAM: đọc file, ghi log, gọi database qua mạng, gọi API của bên khác. Trong một request backend, đây gần như luôn là phần tốn thời gian nhất."
         ]
       },
       {
@@ -30,23 +45,26 @@ Object.assign(window.LESSON_CONTENT, {
           file: "latency-scale.txt",
           src: `Nếu 1 ns = 1 giây thì:
 L1 cache        ~ 1 giây
-RAM             ~ 1,5 phút
+RAM             ~ 1 phút 40 giây
 SSD random read ~ 1 ngày
 Mạng cùng DC    ~ 6 ngày
-Mạng liên lục địa ~ 4 năm`
+Mạng liên lục địa ~ 3 đến 5 năm`
         }
       },
       {
         h: "Vì sao I/O là nút thắt của backend",
         p: [
-          "Một API điển hình nhận request, parse JSON, rồi gọi database hai ba lần và có thể gọi thêm Redis. Phần tính toán trên CPU thường chỉ mất vài trăm micro giây, còn mỗi truy vấn DB mất vài mili giây. Như vậy hơn 90% thời gian là chờ I/O.",
-          "Hệ quả thực tế: muốn API nhanh hơn, bạn thường tối ưu số lần đi mạng (gộp query, tránh N+1, thêm cache, thêm index) chứ không phải viết vòng lặp nhanh hơn. Đây cũng là lý do Node.js chọn mô hình I/O không chặn: trong lúc chờ DB trả lời, tiến trình có thể phục vụ request khác."
+          "Lấy một trang danh sách đơn hàng. Server nhận request, gọi database 40 lần lần lượt, mỗi lần chờ 4 ms, xử lý kết quả mất 0,2 ms. Tổng là 40 × 4,2 = 168 ms, trong đó 160 ms là đứng chờ. CPU chỉ làm việc 8 ms, chưa tới 5% thời gian.",
+          "Viết phần tính toán nhanh gấp đôi thì tiết kiệm được 4 ms. Gộp 40 lần hỏi thành 2 lần thì còn khoảng 16 ms. Vì vậy khi API chậm, việc đầu tiên là đếm xem nó ra ngoài bao nhiêu lần và mỗi lần chờ bao lâu. Cách gộp truy vấn sẽ học ở chương Database.",
+          "Đây cũng là lý do Node.js không đứng chờ: trong lúc database chưa trả lời, nó quay sang phục vụ request khác."
         ]
       },
       {
-        h: "Quan sát tài nguyên trên máy thật",
+        h: "Quan sát trên máy thật",
         p: [
-          "Khi server chậm, câu hỏi đầu tiên là: nó đang thiếu CPU, thiếu RAM hay đang chờ disk/mạng? Các lệnh dưới đây giúp bạn trả lời nhanh trên Linux."
+          "Khi server chậm, câu hỏi đầu tiên là: thiếu CPU, thiếu RAM, chờ ổ đĩa hay chờ mạng? Gõ các lệnh dưới đây trong Ubuntu (thoát `htop` bằng phím `q`).",
+          "Trong `vmstat`, nhìn nhóm cột cuối: `us` là phần trăm CPU chạy ứng dụng, `id` là rảnh, `wa` là rảnh vì chờ ổ đĩa. Cột `r` là số việc đang xếp hàng chờ CPU, lớn hơn số core trong thời gian dài là thiếu CPU. Cột `si`, `so` khác 0 liên tục là thiếu RAM, hệ thống phải đẩy bộ nhớ ra ổ đĩa (swap).",
+          "Trường hợp hay bị bỏ sót: `id` cao, `wa` gần 0, RAM còn nhiều mà API vẫn chậm. Máy không bận, ứng dụng đang chờ thứ ở ngoài: database hoặc API khác qua mạng. Không lệnh nào ở đây chỉ ra điều đó, phải đo thời gian từng lần gọi trong ứng dụng."
         ],
         code: {
           lang: "bash",
@@ -63,32 +81,32 @@ iostat -x 1 3        # chi tiết I/O từng disk (gói sysstat)`
     summary: [
       "CPU nhanh nhất, rồi đến cache, RAM, SSD và mạng; mỗi tầng chậm hơn tầng trước nhiều bậc.",
       "Phần lớn thời gian xử lý một request backend là chờ I/O (DB, cache, API ngoài).",
-      "Tối ưu backend thường là giảm số lần và độ trễ của I/O, không phải tối ưu vòng lặp.",
-      "Dùng htop, free, df, vmstat để biết hệ thống đang nghẽn ở tầng nào."
+      "Muốn API nhanh hơn, giảm số lần phải ra ngoài trước, rồi mới nghĩ tới việc tính nhanh hơn.",
+      "`vmstat`, `free`, `df`, `htop` cho biết máy thiếu CPU, RAM hay chờ ổ đĩa; máy rảnh mà vẫn chậm thì đang chờ mạng hoặc database."
     ],
     pitfalls: [
-      "Tối ưu code tính toán trong khi nút thắt thật là 50 query DB trong một request. Hãy đo trước khi tối ưu.",
-      "Gọi DB hoặc API ngoài bên trong vòng lặp (N+1). Hãy gộp lại thành một query hoặc một batch.",
+      "Ngồi sửa vòng lặp cho nhanh trong khi 95% thời gian là chờ database. Dấu hiệu: sửa xong API nhanh hơn được vài ms. Đo thời gian chờ trước, sửa sau.",
+      "Gọi database bên trong vòng lặp: thử với 5 dòng thì nhanh, lên 500 dòng thì trang mất vài giây. Hỏi một lần lấy cả danh sách.",
       "Nghĩ rằng RAM đầy là xấu: Linux dùng RAM trống làm page cache. Hãy nhìn cột `available` trong `free -h` (RAM còn dùng được, gồm cả cache có thể giải phóng) thay vì cột `free`."
     ],
     quiz: [
       {
-        q: "Sắp xếp theo độ trễ tăng dần, thứ tự nào đúng?",
-        options: ["RAM, L1 cache, SSD, mạng", "L1 cache, RAM, SSD, mạng liên lục địa", "SSD, RAM, L1 cache, mạng", "L1 cache, SSD, RAM, mạng"],
+        q: "Cùng một dữ liệu, lấy từ đâu về nhanh nhất rồi chậm dần?",
+        options: ["RAM, L1 cache, SSD, database ở châu lục khác", "L1 cache, RAM, SSD, database ở châu lục khác", "L1 cache, SSD, RAM, database ở châu lục khác", "L1 cache, RAM, database ở châu lục khác, SSD"],
         answer: 1,
-        explain: "L1 khoảng 1 ns, RAM khoảng 100 ns, SSD khoảng 100 µs, mạng liên lục địa hàng trăm ms. Các phương án khác đảo vị trí RAM với L1 hoặc SSD với RAM."
+        explain: "L1 khoảng 1 ns, RAM khoảng 100 ns, SSD khoảng 100 µs, đi xuyên lục địa hơn 100 ms. Hay nhầm nhất là coi SSD ngang RAM: SSD nhanh hơn ổ cơ nhiều nhưng vẫn chậm hơn RAM khoảng một nghìn lần."
       },
       {
-        q: "Một API mất 200 ms, trong đó có 40 query DB tuần tự. Cách cải thiện hiệu quả nhất thường là gì?",
-        options: ["Đổi sang CPU mạnh hơn", "Viết lại vòng lặp bằng for thay cho map", "Giảm số query bằng cách gộp hoặc JOIN, thêm index/cache", "Tăng RAM cho server"],
+        q: "Một trang gọi database 40 lần lần lượt, mỗi lần chờ 4 ms rồi xử lý 0,2 ms. Tổng thời gian khoảng bao nhiêu, và nên giảm phần nào trước?",
+        options: ["168 ms, viết phần xử lý chạy nhanh hơn", "44 ms, đổi sang máy có CPU mạnh hơn", "168 ms, giảm số lần gọi database", "4 ms, vì 40 lần gọi chạy cùng một lúc"],
         answer: 2,
-        explain: "Thời gian chủ yếu là chờ I/O của 40 lần đi DB. Giảm số lần round-trip mới giảm độ trễ đáng kể. CPU, RAM và cách viết vòng lặp gần như không ảnh hưởng."
+        explain: "40 × (4 + 0,2) = 168 ms, trong đó chờ chiếm 160 ms. Phần xử lý chỉ có 8 ms nên làm nhanh gấp đôi cũng chỉ bớt 4 ms. Các lần gọi nối đuôi nhau nên thời gian cộng lại, không phải 4 ms."
       },
       {
-        q: "Trong `vmstat`, cột `wa` cao liên tục cho biết điều gì?",
-        options: ["CPU đang tính toán rất nhiều", "CPU đang rảnh vì chờ I/O (thường là disk)", "Hết RAM", "Mạng bị mất gói"],
+        q: "Server chậm. `vmstat` cho thấy `us` 5, `id` 20, `wa` 72 suốt nhiều phút. Bạn kết luận gì?",
+        options: ["CPU đang tính toán hết công suất", "CPU rảnh vì đang chờ ổ đĩa đọc ghi", "RAM đã hết, máy đang phải dùng swap", "Mạng chậm nên request tới server trễ"],
         answer: 1,
-        explain: "`wa` là tỉ lệ thời gian CPU chờ I/O hoàn tất. Giá trị cao nghĩa là disk (hoặc storage mạng) đang là nút thắt, không phải CPU hay RAM."
+        explain: "`wa` là phần thời gian CPU không có việc vì chờ ổ đĩa. CPU bận thì `us` phải cao. Thiếu RAM thì nhìn cột `si`, `so`. `wa` không tính thời gian chờ mạng."
       }
     ]
   },
@@ -99,80 +117,129 @@ iostat -x 1 3        # chi tiết I/O từng disk (gói sysstat)`
     ],
     sections: [
       {
-        h: "Process: chương trình đang chạy",
+        h: "Process: một chương trình đang chạy",
         p: [
-          "Khi bạn chạy `node server.js`, hệ điều hành tạo một process. Mỗi process có không gian địa chỉ bộ nhớ riêng, bảng file descriptor riêng và một PID. Process A không thể đọc thẳng bộ nhớ của process B. Muốn trao đổi, chúng phải dùng IPC: pipe, socket, shared memory hoặc qua database.",
-          "Sự cô lập này là ưu điểm lớn: một process crash không kéo theo process khác. Nhưng tạo process tốn tài nguyên hơn tạo thread, và giao tiếp giữa các process chậm hơn."
-        ]
-      },
-      {
-        h: "Thread: luồng thực thi trong process",
-        p: [
-          "Một process có thể có nhiều thread. Các thread chia sẻ chung heap, biến toàn cục và file descriptor, nhưng mỗi thread có stack và thanh ghi riêng. Nhờ chia sẻ bộ nhớ, thread trao đổi dữ liệu rất nhanh, nhưng cũng dễ giẫm chân lên nhau.",
-          "Context switch là việc CPU dừng một luồng, lưu trạng thái rồi chuyển sang luồng khác. Chuyển giữa các thread cùng process rẻ hơn chuyển giữa các process, nhưng vẫn có chi phí. Hàng nghìn thread hoạt động cùng lúc sẽ khiến CPU tốn nhiều thời gian chỉ để chuyển qua lại."
-        ]
-      },
-      {
-        h: "Race condition và deadlock",
-        p: [
-          "Race condition xảy ra khi kết quả phụ thuộc vào thứ tự chạy của các luồng. Ví dụ kinh điển: hai thread cùng thực hiện `count++`. Lệnh này thực chất là đọc, cộng, ghi. Nếu hai thread cùng đọc giá trị 5, cả hai ghi 6, bạn mất một lần tăng.",
-          "Deadlock xảy ra khi thread A giữ khoá X và chờ khoá Y, trong khi thread B giữ Y và chờ X. Cả hai chờ nhau mãi mãi. Cách phòng tránh phổ biến là luôn lấy khoá theo cùng một thứ tự. Cùng vấn đề này cũng xảy ra với transaction trong PostgreSQL, nên kiến thức này dùng lại được ở tầng database."
+          "File cài trên ổ đĩa là chương trình. Khi bạn mở nó, hệ điều hành tạo ra một process (tiến trình): cấp cho nó một vùng bộ nhớ riêng và một số hiệu gọi là PID. Mở hai cửa sổ terminal là có hai process khác nhau của cùng một chương trình.",
+          "Hãy nghĩ mỗi process là một quán ăn riêng, có bếp riêng, sổ riêng. Quán này cháy thì quán bên cạnh vẫn bán. Đổi lại, hai quán muốn trao đổi phải gọi điện cho nhau, không thể với tay sang bếp của nhau."
         ],
         code: {
-          lang: "javascript",
-          file: "race.mjs",
-          src: `// Node.js: 2 worker thread cùng tăng một biến trong SharedArrayBuffer
-import { Worker, isMainThread, workerData } from 'node:worker_threads';
-
-if (isMainThread) {
-  const shared = new Int32Array(new SharedArrayBuffer(4));
-  const workers = [0, 1].map(() => new Worker(new URL(import.meta.url), { workerData: shared }));
-  await Promise.all(workers.map((w) => new Promise((r) => w.on('exit', r))));
-  console.log('Kỳ vọng 2000000, thực tế:', shared[0]); // thường nhỏ hơn
-} else {
-  const arr = workerData;
-  for (let i = 0; i < 1_000_000; i++) arr[0]++;      // không nguyên tử => race
-  // Sửa: Atomics.add(arr, 0, 1);
-}`
+          lang: "bash",
+          file: "terminal",
+          src: `sleep 300 &          # chạy một process nằm yên 300 giây, dấu & là chạy nền
+ps -o pid,comm       # xem các process của cửa sổ này
+kill %1              # dừng nó`
         }
       },
       {
-        h: "Áp dụng vào backend",
+        h: "Thread: nhiều người làm trong cùng một bếp",
         p: [
-          "Node.js chạy JavaScript trên một thread chính, nên code JS của bạn ít gặp race condition ở mức bộ nhớ. Tuy nhiên race condition vẫn xảy ra ở mức nghiệp vụ: hai request cùng đọc số dư rồi cùng trừ tiền. Khi đó bạn cần khoá ở database (`SELECT ... FOR UPDATE`) hoặc cập nhật nguyên tử (`UPDATE ... SET balance = balance - 10`).",
-          "Để tận dụng nhiều core, Node.js thường chạy nhiều process (cluster, nhiều container) thay vì nhiều thread chia sẻ bộ nhớ."
+          "Bên trong một process có thể có nhiều thread (luồng). Vẫn hình ảnh cũ: một quán có nhiều đầu bếp dùng chung bếp, chung tủ lạnh, chung cuốn sổ. Đưa đồ cho nhau rất nhanh, nhưng dễ giẫm chân nhau, và một người làm cháy bếp là cả quán nghỉ.",
+          "CPU có ít core hơn số việc, nên hệ điều hành cho mỗi luồng chạy một chút rồi đổi sang luồng khác. Mỗi lần đổi phải cất dở việc cũ và bày việc mới ra, gọi là context switch. Đổi quá nhiều thì CPU bận đổi hơn là bận làm."
         ]
+      },
+      {
+        h: "Race condition: hai người cùng sửa một con số",
+        p: [
+          "Tài khoản có 100. Hai người cùng rút tiền ở hai cây ATM: An rút 30, Bình rút 50. Đúng ra còn 20. Nhưng mỗi lần rút thật ra là ba bước: đọc số dư, trừ trong đầu, ghi số mới. Nếu các bước xen vào nhau như bảng dưới thì ngân hàng mất tiền.",
+          "Cách tính kết quả: đi từng dòng từ trên xuống, ghi lại mỗi người đang nhớ số nào. Người ghi sau cùng quyết định con số cuối, vì họ ghi đè lên số của người kia mà không hề biết."
+        ],
+        code: {
+          lang: "text",
+          file: "xen-ke.txt",
+          src: `Bước   An (rút 30)          Bình (rút 50)        Số dư trong sổ
+ 1     đọc: thấy 100                              100
+ 2                          đọc: thấy 100         100
+ 3     ghi 100 - 30 = 70                           70
+ 4                          ghi 100 - 50 = 50      50   <- mất dấu lần rút của An`
+        }
+      },
+      {
+        h: "Chạy thử để tận mắt thấy",
+        p: [
+          "Tạo file `rut-tien.mjs` trong `~/code`, dán đoạn dưới, chạy `node rut-tien.mjs`. Bạn chưa cần hiểu từng dòng, chỉ cần để ý ba chú thích đọc, chờ, ghi. Kết quả luôn là 50 thay vì 20, đúng như bảng ở trên.",
+          "Giờ xoá chữ `await Promise.all([` và `])`, thay bằng hai dòng riêng `await rutTien(30);` và `await rutTien(50);`. Người sau chỉ bắt đầu khi người trước xong, kết quả thành 20. Lỗi biến mất vì các bước không còn xen kẽ."
+        ],
+        code: {
+          lang: "javascript",
+          file: "rut-tien.mjs",
+          src: `const cho = (ms) => new Promise((xong) => setTimeout(xong, ms));
+let soDu = 100;
+
+async function rutTien(soTien) {
+  const dangCo = soDu;       // đọc
+  await cho(10);             // chờ, giống lúc chờ database trả lời
+  soDu = dangCo - soTien;    // ghi đè
+}
+
+await Promise.all([rutTien(30), rutTien(50)]); // hai người cùng rút
+console.log('Đúng ra còn 20, thực tế còn:', soDu);`
+        }
+      },
+      {
+        h: "Deadlock: chờ nhau mãi mãi",
+        p: [
+          "Cách chống race là khoá: ai đang sửa thì cầm chìa, người khác phải đợi. Nhưng khoá sinh ra rủi ro mới. An chuyển tiền từ tài khoản 1 sang 2, cầm chìa 1 rồi xin chìa 2. Cùng lúc Bình chuyển từ 2 sang 1, cầm chìa 2 rồi xin chìa 1. Không ai nhả, cả hai đứng chờ mãi. Đó là deadlock.",
+          "Cách phòng đơn giản nhất: mọi người lấy khoá theo cùng một thứ tự, ví dụ luôn khoá tài khoản có số nhỏ trước. Khi đó người đến sau phải đợi ngay từ chìa đầu tiên, không ai cầm một nửa."
+        ]
+      },
+      {
+        h: "Trong backend, và phần quay lại sau",
+        p: [
+          "Node.js chạy code của bạn trên một luồng chính, nhưng ví dụ rút tiền ở trên vẫn sai, vì chỗ xen kẽ nằm ở lúc chờ. Server thật cũng vậy: hai request cùng đọc tồn kho còn 1 rồi cùng bán. Cách chữa là để database làm cả ba bước trong một lệnh, chương Database sẽ dạy kỹ.",
+          "Đoạn dưới là bản hai thread thật cùng cộng một biến một triệu lần. Hãy để dành tới khi học xong chương JavaScript rồi quay lại đọc. Chạy vài lần thường ra số nhỏ hơn 2.000.000 và mỗi lần một khác. Nếu có lần ra đúng 2.000.000 thì đó là may: lỗi loại này không phải lúc nào cũng lộ, nên khó bắt."
+        ],
+        code: {
+          lang: "javascript",
+          file: "hai-luong.mjs",
+          src: `import { Worker, isMainThread, workerData, parentPort } from 'node:worker_threads';
+const N = 1_000_000;
+
+if (isMainThread) {
+  const chung = new Int32Array(new SharedArrayBuffer(8)); // [0] bộ đếm, [1] cờ xuất phát
+  const tho = [0, 1].map(() => new Worker(new URL(import.meta.url), { workerData: chung }));
+  const xong = tho.map((w) => new Promise((r) => w.on('exit', r)));
+  await Promise.all(tho.map((w) => new Promise((r) => w.once('message', r)))); // chờ cả hai sẵn sàng
+  Atomics.store(chung, 1, 1);
+  Atomics.notify(chung, 1);                                                    // cho cùng xuất phát
+  await Promise.all(xong);
+  console.log('Đúng ra 2000000, thực tế:', chung[0]);
+} else {
+  parentPort.postMessage('sẵn sàng');
+  Atomics.wait(workerData, 1, 0);
+  for (let i = 0; i < N; i++) workerData[0]++; // đọc, cộng, ghi. Sửa bằng Atomics.add(workerData, 0, 1)
+}`
+        }
       }
     ],
     summary: [
-      "Process có vùng nhớ riêng và cô lập; thread chia sẻ bộ nhớ trong cùng process.",
-      "Context switch có chi phí; quá nhiều luồng hoạt động làm giảm hiệu năng.",
-      "Race condition do thao tác không nguyên tử trên dữ liệu chung; deadlock do chờ khoá vòng tròn.",
-      "Trong backend, race condition nghiệp vụ thường được giải quyết ở database bằng khoá hoặc cập nhật nguyên tử."
+      "Process có bộ nhớ riêng, hỏng cái này không kéo theo cái kia. Các thread trong một process dùng chung bộ nhớ.",
+      "Race condition: đọc, tính, ghi bị xen kẽ nên một lần cập nhật biến mất. Muốn biết kết quả thì đi từng bước theo bảng.",
+      "Deadlock: mỗi bên giữ một khoá và chờ khoá của bên kia. Phòng bằng cách lấy khoá theo cùng thứ tự.",
+      "Chỉ một luồng vẫn bị race nếu có lúc chờ nằm giữa đọc và ghi."
     ],
     pitfalls: [
-      "Nghĩ Node.js đơn luồng nên không bao giờ có race condition. Race vẫn xảy ra giữa các request đồng thời truy cập cùng bản ghi DB.",
-      "Đọc giá trị, tính trong code, rồi ghi lại (read-modify-write) mà không có khoá hay điều kiện. Hãy dùng câu `UPDATE` nguyên tử hoặc optimistic locking theo version.",
-      "Lấy nhiều khoá theo thứ tự khác nhau ở các nơi trong code, dẫn tới deadlock khó tái hiện."
+      "Tin rằng \"Node.js một luồng nên không có race\". Triệu chứng: kho còn 1 mà bán được 2 đơn, chỉ xảy ra lúc đông khách, thử một mình không bao giờ thấy.",
+      "Chạy thử một lần thấy đúng rồi kết luận code an toàn. Race phụ thuộc thời điểm, phải cố ý cho hai việc chạy cùng lúc thì mới lộ.",
+      "Hai chỗ trong code lấy khoá theo thứ tự ngược nhau. Triệu chứng: thỉnh thoảng hệ thống đứng im, CPU gần 0, không có lỗi nào được in ra."
     ],
     quiz: [
       {
-        q: "Điểm khác biệt cốt lõi giữa process và thread là gì?",
-        options: ["Thread luôn nhanh hơn process gấp 10 lần", "Process có không gian bộ nhớ riêng, các thread trong một process chia sẻ heap", "Process không thể chạy song song", "Thread không có stack riêng"],
+        q: "Trình duyệt chạy mỗi tab trong một process riêng thay vì một thread riêng. Được lợi gì rõ nhất?",
+        options: ["Các tab đọc được bộ nhớ của nhau nhanh hơn", "Một tab hỏng thì các tab khác vẫn chạy tiếp", "Tốn ít RAM hơn vì mỗi tab có bộ nhớ riêng", "Không cần tới CPU nhiều core để chạy song song"],
         answer: 1,
-        explain: "Process được cô lập bộ nhớ, còn thread cùng process dùng chung heap và biến toàn cục. Mỗi thread vẫn có stack riêng, và process hoàn toàn chạy song song được trên nhiều core."
+        explain: "Process có vùng nhớ riêng nên lỗi không lan sang nhau. Dùng chung bộ nhớ là đặc điểm của thread. Nhiều process tốn RAM hơn chứ không ít hơn, vì mỗi cái phải có phần riêng."
       },
       {
-        q: "Vì sao `count++` từ hai thread có thể cho kết quả sai?",
-        options: ["Vì JavaScript không hỗ trợ số nguyên", "Vì `++` gồm đọc, cộng, ghi và không nguyên tử", "Vì thread không được ghi vào bộ nhớ", "Vì hệ điều hành chặn thao tác cộng"],
+        q: "Bộ đếm đang là 5. Hai thread cùng làm một lần `dem++` và kết quả là 6 chứ không phải 7. Chuyện gì đã xảy ra?",
+        options: ["Thread thứ hai bị hệ điều hành chặn lại", "Cả hai cùng đọc 5 rồi cùng ghi 6", "Phép cộng bị lỗi do CPU chạy quá nhanh", "Một thread không có quyền ghi vào bộ đếm"],
         answer: 1,
-        explain: "Hai thread có thể đọc cùng giá trị cũ rồi cùng ghi giá trị mới, làm mất một lần tăng. Dùng `Atomics.add` hoặc khoá để khắc phục."
+        explain: "`dem++` gồm ba bước: đọc, cộng, ghi. Cả hai đọc trước khi bên kia kịp ghi nên cùng ra 6. Không thread nào bị chặn hay thiếu quyền, cả hai đều tưởng mình đã làm đúng."
       },
       {
-        q: "Hai request cùng trừ tiền từ một tài khoản trong API Node.js. Cách an toàn là gì?",
-        options: ["Không cần làm gì, vì Node.js chạy JavaScript trên một thread", "`SELECT` số dư, trừ trong JS, rồi `UPDATE` giá trị mới", "Một câu `UPDATE ... SET balance = balance - $1 WHERE ... AND balance >= $1`", "Thêm `setTimeout` ngẫu nhiên giữa lúc đọc và lúc ghi"],
+        q: "Hai request cùng trừ tiền một tài khoản. Cách nào không bị mất lần trừ nào?",
+        options: ["Không cần làm gì vì Node.js chỉ có một luồng chính", "Đọc số dư, trừ trong code rồi ghi số mới vào database", "Để database vừa kiểm tra vừa trừ trong một lệnh", "Chờ ngẫu nhiên vài mili giây giữa lúc đọc và lúc ghi"],
         answer: 2,
-        explain: "Câu UPDATE nguyên tử để database xử lý đồng thời và kiểm tra điều kiện trong cùng một thao tác. Đọc rồi ghi trong JS vẫn bị race giữa các request, còn setTimeout không đảm bảo gì."
+        explain: "Một lệnh duy nhất thì không có khe hở cho request khác chen vào giữa đọc và ghi. Đọc rồi ghi trong code chính là ví dụ rút tiền bị sai. Chờ ngẫu nhiên chỉ làm lỗi hiếm hơn và khó tìm hơn."
       }
     ]
   },
@@ -183,84 +250,99 @@ if (isMainThread) {
     ],
     sections: [
       {
-        h: "Hai khái niệm dễ nhầm",
+        h: "Một người phục vụ, nhiều bàn",
         p: [
-          "Concurrency (đồng thời) là khả năng quản lý nhiều việc trong cùng một khoảng thời gian bằng cách xen kẽ chúng. Parallelism (song song) là thực sự chạy nhiều việc tại cùng một thời điểm, cần nhiều core CPU.",
-          "Ví dụ đời thường: một người phục vụ quán cà phê nhận order bàn 1, trong lúc chờ pha chế thì sang nhận order bàn 2. Đó là concurrency. Ba người phục vụ làm cùng lúc ba bàn là parallelism. Có thể có concurrency mà không có parallelism, và ngược lại."
+          "Quán có một người phục vụ và ba bàn khách. Mỗi bàn: ghi món mất 1 phút, bếp nấu 10 phút. Nếu người phục vụ đứng đợi bếp nấu xong bàn 1 rồi mới sang bàn 2, cả ba bàn mất 33 phút. Nếu ghi món bàn 1 xong sang ngay bàn 2 rồi bàn 3, thì khoảng 13 phút là xong cả ba.",
+          "Vẫn chỉ một người, không ai làm nhanh hơn, nhưng thời gian giảm hơn một nửa vì không đứng chờ suông. Đó là concurrency: xen kẽ nhiều việc trong cùng một khoảng thời gian. Còn thuê ba người phục vụ, mỗi người một bàn, làm thật sự cùng lúc thì gọi là parallelism (song song), và cần nhiều core CPU."
         ]
       },
       {
-        h: "Node.js dùng concurrency qua event loop",
+        h: "Cách tính nhanh thời gian",
         p: [
-          "Code JavaScript của bạn chạy trên một thread. Khi gặp I/O như truy vấn DB hay đọc file, Node.js giao việc đó cho hệ điều hành (hoặc thread pool của libuv với một số thao tác như file system, DNS lookup, crypto), rồi tiếp tục xử lý request khác. Khi I/O xong, callback được đưa vào hàng đợi và event loop sẽ chạy nó.",
-          "Nhờ vậy một process Node.js có thể phục vụ hàng nghìn kết nối đồng thời, miễn là mỗi request chủ yếu chờ I/O. Nếu một request chạy vòng lặp CPU nặng vài giây, toàn bộ request khác bị chặn."
+          "Trước hết hỏi: phần lớn thời gian là chờ (chờ database, chờ mạng) hay là CPU phải làm việc (nén ảnh, tính toán)? Sau đó áp đúng công thức."
+        ],
+        list: [
+          "Chờ, làm lần lượt: cộng hết lại. 12 việc, mỗi việc chờ 100 ms là 1.200 ms.",
+          "Chờ, làm cùng lúc: bằng việc lâu nhất. 12 việc cùng chờ 100 ms thì xong trong khoảng 100 ms.",
+          "Chờ, làm theo lô k việc: số lô nhân thời gian một lô. 12 việc chia lô 4 là 3 lô, tức 300 ms. Lẻ thì làm tròn lên: 13 việc là 4 lô.",
+          "CPU phải làm, chỉ có một luồng: cộng hết lại, dù có \"chạy cùng lúc\". Một đầu bếp thái 12 củ cà rốt thì xen kẽ kiểu gì cũng mất từng ấy thời gian."
+        ]
+      },
+      {
+        h: "Node.js làm việc theo kiểu nào",
+        p: [
+          "Node.js giống quán có một người phục vụ rất nhanh. Code của bạn chạy trên một luồng. Khi phải chờ database hay mạng, nó giao việc cho hệ điều hành rồi quay sang request khác; có kết quả thì quay lại làm tiếp. Bộ phận điều phối này tên là event loop, chương JavaScript sẽ dạy kỹ.",
+          "Vì vậy một process Node.js phục vụ được hàng nghìn người đang chờ database. Nhưng nếu một request bắt nó tính liên tục 3 giây, thì trong 3 giây đó mọi người khác đều phải đợi: người phục vụ duy nhất đang bận thái cà rốt.",
+          "Chạy file dưới đây để thấy cả ba trường hợp. Trên máy rảnh sẽ ra khoảng 300 ms, 100 ms và 300 ms."
         ],
         code: {
-          lang: "typescript",
-          file: "src/concurrency.ts",
-          src: `const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+          lang: "javascript",
+          file: "cho-doi.mjs",
+          src: `// Chạy: node cho-doi.mjs
+const cho = (ms) => new Promise((xong) => setTimeout(xong, ms));
 
-async function fetchUser(id: number) {
-  await sleep(100); // giả lập 1 query DB mất 100ms
-  return { id };
-}
+console.time('chờ, lần lượt');
+for (let i = 0; i < 3; i++) await cho(100);
+console.timeEnd('chờ, lần lượt');
 
-console.time('tuần tự');
-for (const id of [1, 2, 3]) await fetchUser(id);  // ~300ms
-console.timeEnd('tuần tự');
+console.time('chờ, cùng lúc');
+await Promise.all([cho(100), cho(100), cho(100)]);
+console.timeEnd('chờ, cùng lúc');
 
-console.time('đồng thời');
-await Promise.all([1, 2, 3].map(fetchUser));       // ~100ms
-console.timeEnd('đồng thời');`
+const ban = (ms) => { const het = Date.now() + ms; while (Date.now() < het); }; // bắt CPU làm việc
+console.time('bận CPU, cùng lúc');
+await Promise.all([1, 2, 3].map(async () => ban(100)));
+console.timeEnd('bận CPU, cùng lúc');`
         }
       },
       {
-        h: "Khi nào cần parallelism",
+        h: "Khi việc nặng nằm ở CPU",
         p: [
-          "Với tác vụ nặng CPU (resize ảnh, nén file, tính hash mật khẩu với chi phí cao, xử lý báo cáo lớn), concurrency không giúp được vì CPU luôn bận. Bạn cần chạy song song trên nhiều core."
+          "Thu nhỏ ảnh, nén file, xuất báo cáo lớn là việc của CPU. Lúc này phải có thêm người làm thật:"
         ],
         list: [
-          "Worker threads (`node:worker_threads`): chạy JS trên thread khác trong cùng process.",
-          "Nhiều process: `node:cluster`, PM2, hoặc chạy nhiều container/pod sau load balancer.",
-          "Tách ra job queue (BullMQ + Redis) để worker riêng xử lý, API trả lời ngay."
+          "Chạy nhiều process của cùng ứng dụng, mỗi process một core.",
+          "Mở thêm thread riêng cho phần tính toán nặng.",
+          "Ghi việc vào hàng đợi rồi trả lời khách ngay \"đang xử lý\", để một chương trình khác lấy ra làm dần. Cách này gọi là job queue, học ở chương Backend."
         ]
       },
       {
-        h: "Đánh đổi cần nhớ",
+        h: "Cùng lúc bao nhiêu là vừa",
         p: [
-          "`Promise.all` tăng tốc nhưng gửi cùng lúc nhiều query có thể làm cạn connection pool của DB. Với danh sách lớn, hãy giới hạn mức đồng thời (ví dụ xử lý theo lô 10 phần tử). Parallelism bằng nhiều process thì tốn RAM hơn và phải đồng bộ trạng thái qua Redis hay DB, không dùng biến trong bộ nhớ được."
+          "Chờ cùng lúc nhanh hơn, nhưng phía bên kia cũng có giới hạn. Database thường chỉ nhận một số kết nối nhất định, ví dụ 20. Gửi 10.000 câu hỏi một lúc thì 9.980 câu nằm xếp hàng, nhiều câu chờ quá lâu và bị báo lỗi.",
+          "Cách làm thường dùng là chia lô: mỗi lượt gửi 10 hoặc 20 việc, xong lượt này mới tới lượt sau. Chậm hơn gửi hết một chút, nhưng không làm sập bên nhận."
         ]
       }
     ],
     summary: [
-      "Concurrency là xen kẽ nhiều việc; parallelism là chạy thật sự cùng lúc trên nhiều core.",
-      "Node.js đạt concurrency cao nhờ event loop và I/O không chặn.",
-      "Tác vụ nặng CPU chặn event loop; hãy đưa sang worker thread, process khác hoặc job queue.",
-      "Dùng `Promise.all` cho các I/O độc lập, nhưng giới hạn mức đồng thời để bảo vệ DB."
+      "Concurrency là xen kẽ nhiều việc, parallelism là làm thật sự cùng lúc trên nhiều core.",
+      "Việc phải chờ: làm cùng lúc thì tổng thời gian bằng việc lâu nhất. Việc tốn CPU trên một luồng: luôn phải cộng lại.",
+      "Node.js giỏi việc chờ, kém việc tính nặng trên luồng chính.",
+      "Chia lô để không làm quá tải database."
     ],
     pitfalls: [
-      "`await` tuần tự trong vòng lặp cho các lời gọi độc lập, làm API chậm gấp nhiều lần không cần thiết.",
-      "Chạy tác vụ CPU nặng (ví dụ `JSON.parse` file hàng trăm MB, hash đồng bộ) trên thread chính làm mọi request khác bị treo.",
-      "`Promise.all` với 10.000 phần tử gọi DB cùng lúc, gây cạn pool và timeout."
+      "Chờ lần lượt những việc không liên quan nhau. Triệu chứng: trang gọi 5 API, mỗi cái 200 ms, tổng đúng 1 giây; gọi cùng lúc thì còn khoảng 200 ms.",
+      "Bắt luồng chính tính nặng. Triệu chứng: một người xuất báo cáo thì mọi người khác thấy trang đứng im, kể cả trang rất nhẹ.",
+      "Gửi cùng lúc hàng nghìn lời gọi tới database. Triệu chứng: thử với 50 dòng thì chạy, chạy thật với 10.000 dòng thì lỗi timeout hàng loạt."
     ],
     quiz: [
       {
-        q: "Một process Node.js trên máy 1 core phục vụ 1.000 kết nối chờ DB. Đây là ví dụ của gì?",
-        options: ["Parallelism", "Concurrency", "Deadlock", "Multi-processing"],
+        q: "Một process Node.js trên máy 1 core đang giữ 1.000 kết nối, tất cả đều chờ database. Gọi đúng tên hiện tượng này là gì?",
+        options: ["Parallelism: 1.000 việc được chạy thật sự cùng lúc", "Concurrency: một luồng xen kẽ nhiều việc đang chờ", "Deadlock: các kết nối đang giữ khoá và chờ lẫn nhau", "Race condition: các kết nối tranh nhau ghi dữ liệu"],
         answer: 1,
-        explain: "Chỉ có 1 core nên không có gì chạy song song thật. Event loop xen kẽ xử lý các kết nối trong lúc chúng chờ I/O, đó là concurrency."
+        explain: "Chỉ có 1 core nên không có gì chạy thật sự cùng lúc. Các kết nối đang chờ kết quả, chờ xong là đi tiếp, nên cũng không phải deadlock."
       },
       {
-        q: "Endpoint resize ảnh làm các API khác của cùng process bị chậm. Giải pháp phù hợp nhất?",
-        options: ["Thêm `async` vào hàm resize", "Đưa việc resize sang worker thread hoặc job queue", "Tăng số connection DB", "Bọc trong `setTimeout(fn, 0)`"],
+        q: "Chức năng thu nhỏ ảnh làm mọi trang khác của cùng process bị đứng vài giây. Cách sửa nào đúng chỗ?",
+        options: ["Thêm chữ `async` vào trước hàm thu nhỏ ảnh đang có", "Đưa việc thu nhỏ ảnh sang process hoặc thread khác", "Tăng số kết nối tới database để các trang bớt phải chờ", "Gọi hàm thu nhỏ ảnh cho nhiều ảnh cùng lúc bằng `Promise.all`"],
         answer: 1,
-        explain: "Resize là tác vụ CPU, chạy trên thread chính sẽ chặn event loop. `async` hay `setTimeout` không làm nó chạy song song; cần thread hoặc process khác."
+        explain: "Thu nhỏ ảnh là việc của CPU nên phải có luồng khác làm. `async` và `Promise.all` chỉ giúp khi chờ, không biến việc tính toán thành song song. Database không liên quan tới chỗ nghẽn này."
       },
       {
-        q: "Ba lời gọi DB độc lập, mỗi lời gọi 100 ms. Dùng `Promise.all` thì tổng thời gian xấp xỉ bao nhiêu?",
-        options: ["300 ms", "100 ms", "33 ms", "0 ms"],
+        q: "Trang chủ gọi ba API độc lập mất 80 ms, 100 ms và 250 ms. Gọi cùng lúc thì mất khoảng bao lâu?",
+        options: ["430 ms", "250 ms", "143 ms", "80 ms"],
         answer: 1,
-        explain: "Ba lời gọi được gửi gần như cùng lúc và chờ song song, nên tổng thời gian xấp xỉ lời gọi chậm nhất, khoảng 100 ms."
+        explain: "Chờ cùng lúc thì tổng bằng việc lâu nhất: 250 ms. 430 ms là khi gọi lần lượt. 143 ms là trung bình cộng, không có ý nghĩa ở đây vì phải đợi đủ cả ba."
       }
     ]
   },
@@ -271,88 +353,104 @@ console.timeEnd('đồng thời');`
     ],
     sections: [
       {
-        h: "Stack và heap khác nhau thế nào",
+        h: "Hai chỗ để đồ trong bộ nhớ",
         p: [
-          "Stack là vùng nhớ theo kiểu chồng đĩa, gắn với từng lời gọi hàm. Khi gọi hàm, một stack frame được đẩy vào, chứa tham số, biến cục bộ và địa chỉ trả về. Hàm kết thúc thì frame bị gỡ ra. Cấp phát trên stack rất nhanh và tự dọn, nhưng kích thước nhỏ và có giới hạn.",
-          "Heap là vùng nhớ lớn cho dữ liệu có vòng đời linh hoạt: object, mảng, closure. Trong JavaScript, gần như mọi object đều nằm trên heap, còn biến trên stack chỉ giữ tham chiếu tới chúng. Heap cần một cơ chế để biết khi nào vùng nhớ không còn dùng nữa."
+          "Khi chương trình chạy, dữ liệu của nó nằm trong RAM, chia làm hai khu. Stack giống mặt bàn làm việc: đang làm việc gì thì bày giấy của việc đó ra, làm xong dọn đi ngay. Mặt bàn nhỏ, nhưng bày và dọn rất nhanh.",
+          "Heap giống nhà kho phía sau: rộng, để được đồ to và để lâu, như danh sách 10.000 đơn hàng. Trên bàn chỉ có tờ phiếu ghi đồ nằm ở kệ nào. Tờ phiếu đó gọi là tham chiếu (reference)."
+        ],
+        list: [
+          "Mỗi việc nhỏ (gọi là một hàm) khi bắt đầu thì chiếm một chỗ trên bàn, xong thì trả lại.",
+          "Nếu việc này gọi việc kia, việc kia lại gọi tiếp mãi không dừng, mặt bàn hết chỗ. Lỗi lúc đó tên là `Maximum call stack size exceeded`, còn gọi là stack overflow."
+        ]
+      },
+      {
+        h: "Ai dọn kho",
+        p: [
+          "JavaScript có sẵn một người dọn kho tên là garbage collector (GC). Thỉnh thoảng người này đi một vòng: món nào còn ít nhất một tờ phiếu trỏ tới thì giữ, món nào không còn phiếu nào thì vứt.",
+          "Bạn không phải tự dọn, nhưng việc dọn tốn thời gian. Kho càng nhiều đồ sống lâu, mỗi vòng dọn càng lâu, và trong lúc đó chương trình có thể khựng lại vài chục mili giây."
+        ]
+      },
+      {
+        h: "Rò rỉ bộ nhớ: phiếu cũ không ai huỷ",
+        p: [
+          "Người dọn kho không biết món nào bạn còn cần, chỉ biết món nào còn phiếu. Nếu chương trình cứ giữ phiếu của đồ không dùng nữa, kho đầy dần cho tới khi hết RAM và hệ điều hành tắt chương trình. Đó là memory leak.",
+          "Ví dụ thật: để trang nhanh hơn, một lập trình viên lưu hồ sơ mỗi người dùng vào một danh sách trong bộ nhớ, và quên giới hạn. Tuần đầu 2.000 người, không sao. Ba tháng sau có 400.000 người, server cứ hai ngày lại tự tắt một lần."
+        ],
+        list: [
+          "Danh sách lưu tạm (cache) chỉ thêm vào mà không bao giờ xoá bớt.",
+          "Đồng hồ hẹn giờ lặp lại mãi, mỗi lần chạy giữ thêm một ít dữ liệu.",
+          "Ghi lại mọi request vào một danh sách để dò lỗi, xong việc quên gỡ."
+        ]
+      },
+      {
+        h: "Nhìn số để biết có rò rỉ không",
+        p: [
+          "Bộ nhớ lên xuống như răng cưa là bình thường: dùng thì tăng, dọn thì giảm. Đừng nhìn đỉnh, hãy nhìn đáy, tức mức còn lại ngay sau mỗi lần dọn. Đáy đứng yên thì ổn. Đáy cứ nhích lên đều thì có thứ đang bị giữ lại.",
+          "Từ đáy tính được lúc nào sẽ chết: lấy phần RAM còn lại chia cho tốc độ tăng. Đáy đang 200 MB, giới hạn 512 MB, mỗi giờ tăng 26 MB thì còn khoảng 12 giờ.",
+          "Chạy file dưới đây để tự thấy đáy tăng dần. Sau đó thêm dòng `giuMai.length = 0;` ngay trước dòng gọi `gc()` rồi chạy lại: đáy đứng yên, vì phiếu đã bị huỷ."
         ],
         code: {
           lang: "javascript",
-          file: "stack-overflow.js",
-          src: `function recurse(n) { return recurse(n + 1); }
-try { recurse(0); }
-catch (e) { console.log(e.message); } // Maximum call stack size exceeded`
+          file: "ro-ri.mjs",
+          src: `// Chạy: node --expose-gc ro-ri.mjs
+const giuMai = []; // danh sách này không bao giờ được dọn
+
+for (let phut = 1; phut <= 5; phut++) {
+  for (let i = 0; i < 50000; i++) giuMai.push({ ma: i, ghiChu: 'don hang so ' + i });
+  globalThis.gc(); // yêu cầu dọn kho ngay
+  const mb = process.memoryUsage().heapUsed / 1024 / 1024;
+  console.log('phút ' + phut + ': còn ' + mb.toFixed(0) + ' MB sau khi dọn');
+}
+// phút 1: còn 9 MB, phút 2: còn 14 MB, ... phút 5: còn 29 MB`
         }
       },
       {
-        h: "Garbage Collection hoạt động ra sao",
+        h: "Quay lại đọc sau khi học JavaScript",
         p: [
-          "Garbage Collector (GC) tìm các object không còn truy cập được từ các gốc (biến toàn cục, stack hiện tại) và thu hồi chúng. V8, engine của Node.js, chia heap thành vùng young generation cho object mới và old generation cho object sống lâu. Hầu hết object chết trẻ, nên vùng young được dọn thường xuyên và nhanh.",
-          "GC không miễn phí. Khi heap lớn và nhiều object sống lâu, các lần dọn old generation tốn thời gian hơn và có thể làm tăng độ trễ p99 của API."
-        ]
-      },
-      {
-        h: "Memory leak trong ngôn ngữ có GC",
-        p: [
-          "GC chỉ thu hồi thứ không còn ai tham chiếu. Leak xảy ra khi code vô tình vẫn giữ tham chiếu tới dữ liệu không cần nữa. Heap tăng dần cho tới khi process bị kill vì hết bộ nhớ (OOM)."
-        ],
-        list: [
-          "Cache bằng `Map` toàn cục không có giới hạn kích thước hay TTL.",
-          "Đăng ký event listener mỗi request mà không gỡ bỏ.",
-          "`setInterval` giữ closure tham chiếu tới object lớn và không bao giờ `clearInterval`.",
-          "Mảng toàn cục lưu log hoặc request để debug rồi quên xoá."
+          "Đoạn dưới là lỗi rò rỉ thường gặp nhất trong server Node.js: một `Map` toàn cục làm cache. Cách sửa là giới hạn số phần tử và thời gian sống, hoặc đưa cache ra Redis.",
+          "Khi nghi có rò rỉ, chạy `node --inspect`, mở `chrome://inspect`, chụp hai ảnh bộ nhớ (heap snapshot) cách nhau vài phút rồi so sánh xem loại dữ liệu nào tăng. Trong container, đặt giới hạn cho Node thấp hơn giới hạn của container, ví dụ `node --max-old-space-size=384` cho container 512 MB, để chương trình báo lỗi rõ ràng thay vì bị tắt đột ngột không để lại dòng log nào."
         ],
         code: {
-          lang: "typescript",
-          file: "src/leak.ts",
-          src: `// Leak: Map lớn dần theo mỗi user mới, không bao giờ xoá
-const cache = new Map<string, unknown>();
-export function getProfile(userId: string) {
-  if (!cache.has(userId)) cache.set(userId, loadProfile(userId));
-  return cache.get(userId);
-}
-// Sửa: dùng LRU có giới hạn (vd. thư viện lru-cache với max, ttl)
-// hoặc đưa cache ra Redis có TTL.
-declare function loadProfile(id: string): unknown;`
+          lang: "javascript",
+          file: "cache.js",
+          src: `const cache = new Map();               // sống suốt đời chương trình
+
+export function layHoSo(ma, docHoSo) {
+  if (!cache.has(ma)) cache.set(ma, docHoSo(ma)); // chỉ thêm, không bao giờ xoá
+  return cache.get(ma);
+}`
         }
-      },
-      {
-        h: "Phát hiện và xử lý",
-        p: [
-          "Theo dõi chỉ số heap theo thời gian. Nếu sau mỗi lần GC heap vẫn không quay về mức nền mà cứ tăng dần, gần như chắc chắn có leak. Dùng `process.memoryUsage()` để xem nhanh, và dùng `node --inspect` kết hợp Chrome DevTools để chụp heap snapshot, so sánh hai snapshot để tìm loại object tăng bất thường.",
-          "Trong container, hãy đặt giới hạn heap phù hợp với memory limit, ví dụ `node --max-old-space-size=384 dist/main.js` cho container 512 MB, để process báo lỗi rõ ràng thay vì bị kernel kill đột ngột."
-        ]
       }
     ],
     summary: [
-      "Stack giữ frame của lời gọi hàm, nhanh và tự dọn; heap giữ object có vòng đời linh hoạt.",
-      "GC thu hồi object không còn truy cập được từ gốc; V8 chia heap theo thế hệ.",
-      "Memory leak trong JS là do vẫn giữ tham chiếu: cache không giới hạn, listener, timer, biến toàn cục.",
-      "Dùng `process.memoryUsage()`, heap snapshot và giới hạn heap để phát hiện và kiểm soát."
+      "Stack là chỗ làm việc tạm của từng hàm, heap là kho cho dữ liệu lớn và sống lâu.",
+      "GC chỉ vứt thứ không còn ai tham chiếu tới.",
+      "Rò rỉ bộ nhớ là do vẫn giữ tham chiếu tới thứ không cần nữa: cache không giới hạn, hẹn giờ quên tắt, danh sách log.",
+      "Nhìn mức bộ nhớ ngay sau mỗi lần dọn: tăng đều là rò rỉ."
     ],
     pitfalls: [
-      "Dùng `Map` hoặc object toàn cục làm cache mà không có giới hạn kích thước hay thời gian sống.",
-      "Thấy RAM tăng liền kết luận leak. Hãy quan sát xu hướng sau GC trong thời gian dài, vì heap tăng tạm thời là bình thường.",
-      "Không đặt memory limit cho container và `--max-old-space-size`, khiến process bị OOM kill không để lại log."
+      "Làm cache trong bộ nhớ mà không giới hạn số lượng. Triệu chứng: server chạy vài ngày lại tự khởi động lại, chu kỳ khá đều.",
+      "Thấy bộ nhớ tăng lúc đông khách rồi kết luận rò rỉ. Chờ hết giờ cao điểm: nếu đáy trở về mức cũ thì không phải.",
+      "Chữa bằng cách tăng RAM. Đáy vẫn tăng với tốc độ cũ, server chỉ chết muộn hơn và khó đoán hơn."
     ],
     quiz: [
       {
-        q: "Trong JavaScript, object tạo bằng `const u = { name: 'A' }` bên trong hàm nằm ở đâu?",
-        options: ["Object và biến đều nằm trên stack", "Object nằm trên heap, biến `u` giữ tham chiếu tới nó", "Object nằm trong CPU cache", "Object nằm trên disk"],
+        q: "Chương trình tạo một danh sách 10.000 đơn hàng để dùng nhiều lần. Danh sách đó nằm ở đâu?",
+        options: ["Trên stack, vì nó được tạo ra ở bên trong một hàm", "Trên heap, còn trên stack chỉ có tham chiếu tới nó", "Trong L1 cache của CPU, để lần sau đọc nhanh hơn", "Trên ổ đĩa, vì danh sách quá lớn so với bộ nhớ"],
         answer: 1,
-        explain: "Object được cấp phát trên heap. Biến cục bộ chỉ giữ tham chiếu. Khi không còn tham chiếu nào, GC có thể thu hồi object."
+        explain: "Dữ liệu lớn và sống lâu nằm trên heap, hàm chỉ cầm tờ phiếu trỏ tới. Tạo trong hàm không có nghĩa là nằm trên stack. CPU tự quyết định cái gì vào cache, chương trình không đặt trực tiếp được."
       },
       {
-        q: "Vì sao ngôn ngữ có GC vẫn bị memory leak?",
-        options: ["Vì GC chỉ chạy khi restart", "Vì code vẫn giữ tham chiếu tới dữ liệu không còn cần", "Vì GC không xử lý được mảng", "Vì heap không có giới hạn"],
+        q: "JavaScript có người dọn rác tự động. Vì sao server vẫn hết bộ nhớ?",
+        options: ["Bộ dọn rác chỉ chạy khi khởi động lại chương trình", "Code vẫn giữ tham chiếu tới dữ liệu đã hết cần", "Bộ dọn rác bỏ qua các danh sách có nhiều phần tử", "Bộ dọn rác cần được gọi bằng tay sau mỗi request"],
         answer: 1,
-        explain: "GC chỉ thu hồi object không còn truy cập được. Nếu một Map toàn cục hay listener vẫn giữ tham chiếu, GC coi object đó còn dùng và không thu hồi."
+        explain: "GC chỉ vứt thứ không còn ai trỏ tới. Còn một tham chiếu trong cache toàn cục là nó phải giữ. GC tự chạy định kỳ, không cần gọi và không phân biệt danh sách lớn nhỏ."
       },
       {
-        q: "Dấu hiệu đáng tin nhất của memory leak là gì?",
-        options: ["Heap tăng trong một request lớn", "Mức heap sau mỗi lần GC tăng dần theo thời gian và không quay về mức nền", "CPU cao", "Có nhiều request cùng lúc"],
+        q: "Số liệu nào sau đây đáng nghi rò rỉ bộ nhớ nhất?",
+        options: ["Đỉnh lúc 20 giờ là 400 MB, lúc 3 giờ sáng là 120 MB", "Mức sau mỗi lần dọn: 120, 150, 180, 210 MB", "Lên xuống giữa 120 và 300 MB suốt cả tuần liền", "Tăng vọt 250 MB khi xuất báo cáo rồi trở về 120 MB"],
         answer: 1,
-        explain: "Heap dao động là bình thường. Khi mức nền sau GC liên tục tăng, nghĩa là object đang tích luỹ mà không được giải phóng."
+        explain: "Đáy tăng đều 30 MB sau mỗi lần dọn nghĩa là có thứ bị giữ lại. Ba trường hợp còn lại đáy đều trở về khoảng 120 MB, chỉ là dùng nhiều lúc bận rồi trả lại."
       }
     ]
   },
@@ -366,13 +464,13 @@ declare function loadProfile(id: string): unknown;`
         h: "Inode và đường dẫn",
         p: [
           "Trên Linux, mỗi file được mô tả bởi một inode: chứa quyền, owner, kích thước, thời gian và vị trí dữ liệu trên disk. Tên file thực chất chỉ là một mục trong thư mục trỏ tới inode. Vì vậy một inode có thể có nhiều tên (hard link), và `mv` trong cùng một filesystem rất nhanh vì chỉ đổi mục thư mục, không chép dữ liệu.",
-          "Đường dẫn tuyệt đối bắt đầu từ `/`, ví dụ `/var/log/nginx/access.log`. Đường dẫn tương đối tính từ thư mục hiện tại, ví dụ `./config/app.json`. Trong script chạy bằng cron hay systemd, thư mục hiện tại thường không phải nơi bạn nghĩ, nên hãy dùng đường dẫn tuyệt đối."
+          "Đường dẫn tuyệt đối bắt đầu từ `/`, ví dụ `/var/log/nginx/access.log`. Đường dẫn tương đối tính từ thư mục hiện tại, ví dụ `./config/app.json` (dấu `.` là thư mục đang đứng, `..` là thư mục cha). Trong script chạy tự động bằng cron (bộ hẹn giờ) hay systemd (bộ quản lý dịch vụ), cả hai học ở phần Linux, thư mục hiện tại thường không phải nơi bạn nghĩ, nên hãy dùng đường dẫn tuyệt đối."
         ]
       },
       {
         h: "Quyền rwx, owner và group",
         p: [
-          "Mỗi file có ba nhóm quyền: owner (u), group (g) và others (o). Mỗi nhóm có read (r=4), write (w=2), execute (x=1). Với thư mục, x nghĩa là được đi vào thư mục đó, r là được liệt kê nội dung."
+          "Mỗi file có ba nhóm quyền: owner (u), group (g) và others (o). Mỗi nhóm có read (r=4), write (w=2), execute (x=1). Với thư mục, x nghĩa là được đi vào, r là được liệt kê nội dung, w là được tạo và xoá file bên trong. Cộng ba số lại: rwx = 7, rw = 6, rx = 5, r = 4. Vậy `640` đọc là: owner đọc ghi, group chỉ đọc, người khác không có gì."
         ],
         code: {
           lang: "bash",
@@ -398,10 +496,10 @@ stat app.sh                   # xem inode, quyền, thời gian`
       {
         h: "Liên hệ với backend",
         list: [
-          "Container chạy bằng user non-root: file ứng dụng cần đúng owner để process đọc được nhưng không sửa được code.",
-          "File `.env` hoặc key chỉ nên có quyền `600`, không để `777` cho tiện.",
-          "Ghi log ra stdout/stderr (fd 1, 2) thay vì file, để Docker và Kubernetes thu thập.",
-          "Volume mount từ host vào container hay gặp lỗi `permission denied` do UID khác nhau."
+          "Ứng dụng nên đọc được code của mình nhưng không sửa được. Nếu bị khai thác lỗ hổng, kẻ tấn công cũng không thay được code.",
+          "File chứa mật khẩu (`.env`, khoá SSH) để quyền `600`: chỉ owner đọc ghi. Đặt `777` là mọi user trên máy đọc và sửa được.",
+          "Ghi log ra stdout/stderr (fd 1, 2) thay vì file, để công cụ bên ngoài thu thập. Docker ở chương sau dựa vào điều này.",
+          "Linux nhận ra user bằng số (UID), không bằng tên. Chép file sang máy khác, cùng tên user nhưng khác số thì vẫn `Permission denied`."
         ],
         p: [
           "Khi gặp lỗi quyền, hãy kiểm tra ba thứ: process đang chạy bằng user nào (`id`, `ps -o user`), file thuộc về ai (`ls -l`), và từng thư mục cha có quyền x hay không."
@@ -415,9 +513,9 @@ stat app.sh                   # xem inode, quyền, thời gian`
       "Dùng đường dẫn tuyệt đối trong script tự động và nguyên tắc cấp quyền tối thiểu."
     ],
     pitfalls: [
-      "`chmod -R 777` để sửa lỗi quyền. Cách này mở toang hệ thống; hãy sửa owner hoặc group cho đúng.",
-      "Quên rằng thư mục cha cũng cần quyền x thì mới truy cập được file bên trong.",
-      "Không đóng stream/file trong code, dần dần gặp lỗi `EMFILE`."
+      "`chmod -R 777` để hết lỗi quyền: hết thật, nhưng mọi user đều sửa được file, và SSH từ chối dùng khoá để quyền rộng như vậy. Hãy sửa owner hoặc group cho đúng.",
+      "File để `644` mà vẫn `Permission denied`: một thư mục cha thiếu quyền x. Kiểm tra cả chuỗi bằng `namei -l /đường/dẫn/file`.",
+      "Mở file mà quên đóng: chạy vài giờ đầu bình thường, sau đó mọi thao tác mở file và nhận kết nối đều lỗi `EMFILE`."
     ],
     quiz: [
       {
@@ -428,15 +526,15 @@ stat app.sh                   # xem inode, quyền, thời gian`
       },
       {
         q: "Vì sao `mv` một file 10 GB trong cùng một filesystem gần như tức thì?",
-        options: ["Vì Linux nén file trước", "Vì chỉ đổi mục thư mục trỏ tới inode, dữ liệu không bị chép", "Vì file được đưa vào RAM", "Vì mv chạy ở background"],
+        options: ["File được nén lại trước khi chuyển sang chỗ mới", "Chỉ đổi mục tên trong thư mục, dữ liệu nằm yên", "File được giữ trong RAM rồi ghi xuống ổ đĩa sau", "Lệnh trả về ngay còn việc chép chạy ngầm phía sau"],
         answer: 1,
-        explain: "Dữ liệu và inode giữ nguyên, chỉ tên trong thư mục thay đổi. Chuyển sang filesystem khác thì mv mới phải chép dữ liệu."
+        explain: "Tên file chỉ là một mục trong thư mục trỏ tới inode, nên đổi mục đó là xong. Không có gì chạy ngầm. Chuyển sang ổ đĩa khác thì `mv` mới phải chép dữ liệu, lúc đó 10 GB mất hàng phút."
       },
       {
-        q: "Server Node.js báo `EMFILE: too many open files`. Nguyên nhân khả dĩ nhất?",
-        options: ["Hết dung lượng disk", "Vượt giới hạn số file descriptor do nhiều kết nối hoặc quên đóng file", "Sai quyền chmod", "Hết RAM"],
+        q: "Server chạy ổn vài giờ rồi mọi request đều lỗi `EMFILE: too many open files`. Kiểm tra gì trước?",
+        options: ["Dung lượng trống của ổ đĩa bằng `df -h`, xem đã đầy hay chưa", "Số file và kết nối process đang mở, xem có quên đóng không", "Quyền của thư mục chứa file, xem user có quyền đọc hay không", "RAM còn trống bằng `free -h`, xem hệ thống có phải dùng swap không"],
         answer: 1,
-        explain: "EMFILE nghĩa là process đã dùng hết số fd cho phép. Cần kiểm tra rò rỉ fd và điều chỉnh `ulimit -n` nếu thật sự cần nhiều kết nối."
+        explain: "EMFILE là hết số file descriptor cho phép, mà mỗi file và mỗi kết nối đang mở tốn một số. Chạy vài giờ mới lỗi thường là mở mà không đóng. Đầy ổ đĩa báo `ENOSPC`, thiếu quyền báo `EACCES`."
       }
     ]
   },
@@ -450,7 +548,7 @@ stat app.sh                   # xem inode, quyền, thời gian`
       {
         h: "Byte không phải ký tự",
         p: [
-          "Máy tính chỉ lưu byte. Encoding là quy tắc chuyển giữa ký tự và byte. ASCII dùng 7 bit, chỉ có 128 ký tự: chữ Latin không dấu, số, dấu câu. Nó không có chỗ cho chữ `ệ` hay `ư`.",
+          "Máy tính chỉ lưu byte, mỗi byte là một số từ 0 đến 255. Encoding là quy tắc chuyển giữa ký tự và byte. ASCII dùng 7 bit, chỉ có 128 ký tự: chữ Latin không dấu, số, dấu câu. Nó không có chỗ cho chữ `ệ` hay `ư`.",
           "Unicode gán cho mỗi ký tự một code point, ví dụ `ệ` là U+1EC7. UTF-8 là cách mã hoá code point thành 1 đến 4 byte: ký tự ASCII giữ nguyên 1 byte, chữ tiếng Việt có dấu thường 2 hoặc 3 byte, emoji 4 byte. UTF-8 tương thích ngược với ASCII nên là chuẩn mặc định trên web."
         ],
         code: {
@@ -473,7 +571,7 @@ console.log('\\u00e9'.normalize() === 'e\\u0301'.normalize()); // true (NFC)`
           "Chuỗi `Việt` bị hiển thị thành `Viá»‡t` là dấu hiệu kinh điển: dữ liệu được ghi bằng UTF-8 nhưng lại được đọc như Latin-1 hoặc Windows-1252. Mỗi byte bị hiểu thành một ký tự riêng. Lỗi xảy ra ở chỗ hai bên không thống nhất encoding, không phải do font."
         ],
         list: [
-          "HTTP response thiếu `Content-Type: application/json; charset=utf-8` hoặc trang HTML thiếu thẻ `meta charset=\"utf-8\"`.",
+          "Trang HTML thiếu thẻ `<meta charset=\"utf-8\">`, hoặc server trả `Content-Type: text/plain` mà không ghi `charset=utf-8`.",
           "Database hoặc kết nối DB không dùng UTF-8 (với PostgreSQL, tạo DB với `ENCODING 'UTF8'`).",
           "File CSV mở bằng Excel không nhận ra UTF-8; thêm BOM hoặc chọn encoding khi import.",
           "Cắt chuỗi theo byte làm đứt một ký tự nhiều byte ở giữa."
@@ -483,7 +581,7 @@ console.log('\\u00e9'.normalize() === 'e\\u0301'.normalize()); // true (NFC)`
         h: "Base64 là mã hoá biểu diễn, không phải bảo mật",
         p: [
           "Base64 biến dữ liệu nhị phân thành chuỗi chỉ gồm 64 ký tự an toàn (A–Z, a–z, 0–9, +, /) để truyền qua kênh chỉ hỗ trợ văn bản: JSON, email, header HTTP. Cứ 3 byte thành 4 ký tự, nên kích thước tăng khoảng 33%. Biến thể Base64URL thay `+ /` bằng `- _` để dùng trong URL và JWT.",
-          "Ai cũng giải mã Base64 được mà không cần khoá. Header `Authorization: Basic` chỉ là `user:password` được Base64, nên phải đi kèm HTTPS. Payload của JWT cũng chỉ là Base64URL, đừng để dữ liệu nhạy cảm trong đó."
+          "Ai cũng giải mã Base64 được mà không cần khoá. Kiểu đăng nhập HTTP Basic gửi `user:password` dưới dạng Base64 trong mỗi request, nên không có HTTPS thì người ngồi cùng Wi-Fi đọc được mật khẩu. Phần nội dung của JWT (thẻ đăng nhập, học ở chương Security) cũng chỉ là Base64URL, đừng để dữ liệu nhạy cảm trong đó."
         ],
         code: {
           lang: "bash",
@@ -501,16 +599,16 @@ node -e "console.log(Buffer.from('hi').toString('base64url'))"`
       "Base64 chỉ biểu diễn dữ liệu nhị phân dưới dạng văn bản, không bảo vệ gì cả."
     ],
     pitfalls: [
-      "Giới hạn độ dài theo `string.length` trong khi cột DB hay giao thức giới hạn theo byte.",
-      "Coi Base64 là mã hoá bảo mật để lưu mật khẩu hoặc token.",
-      "So sánh chuỗi tiếng Việt có dấu mà không chuẩn hoá Unicode (NFC), khiến tìm kiếm hoặc so trùng bị sai."
+      "Kiểm tra độ dài bằng `length` trong khi nơi nhận tính theo byte. Triệu chứng: `Nguyen` gửi được, tên có dấu cùng số chữ thì bị cắt cụt hoặc bị từ chối.",
+      "Lưu mật khẩu dạng Base64 và tưởng đã an toàn. Ai có file đó chỉ cần `base64 -d` là đọc được.",
+      "So sánh tên có dấu mà không chuẩn hoá. Triệu chứng: file tạo trên macOS tên `Hoá đơn.pdf`, tìm đúng chữ đó trên server lại không thấy. Gọi `normalize()` cả hai bên trước khi so."
     ],
     quiz: [
       {
-        q: "Chuỗi `Việt` hiển thị thành `Viá»‡t`. Nguyên nhân phổ biến nhất?",
-        options: ["Máy thiếu font tiếng Việt", "Dữ liệu UTF-8 bị đọc như Latin-1/Windows-1252", "Dữ liệu bị mã hoá AES", "Chuỗi quá dài"],
+        q: "Khách gửi file CSV, bạn mở ra thấy `Viá»‡t` thay cho `Việt`. Nguyên nhân thường gặp nhất là gì?",
+        options: ["Máy của bạn chưa cài phông chữ có dấu tiếng Việt", "File ghi bằng UTF-8 nhưng được đọc như Windows-1252", "File bị hỏng vài byte trong lúc tải về qua mạng", "Khách đã mã hoá file bằng Base64 trước khi gửi"],
         answer: 1,
-        explain: "Các byte UTF-8 của chữ `ệ` bị hiểu thành nhiều ký tự Latin-1. Đây là lỗi không thống nhất encoding giữa bên ghi và bên đọc."
+        explain: "Chữ `ệ` là 3 byte trong UTF-8, bị đọc từng byte một nên thành 3 ký tự lạ. Thiếu phông thì hiện ô vuông chứ không ra chữ khác. Hỏng byte thì sai lung tung, không sai đều ở mọi chữ có dấu."
       },
       {
         q: "Phát biểu nào đúng về Base64?",
@@ -523,6 +621,189 @@ node -e "console.log(Buffer.from('hi').toString('base64url'))"`
         options: ["1 byte", "2 byte", "3 byte", "4 byte"],
         answer: 0,
         explain: "UTF-8 giữ nguyên ký tự ASCII ở 1 byte, nhờ vậy tương thích ngược với ASCII. Ký tự ngoài ASCII mới cần 2–4 byte."
+      }
+    ]
+  },
+
+  "p00.m0.t6": {
+    videos: [
+      { id: "DMnOs7mMzhw", title: "1. Cài đặt môi trường cho dự án (NVM, Node, Git, Yarn...vv) | ReactJS + Material UI | TrungQuanDev", channel: "TrungQuanDev - Một Lập Trình Viên", lang: "vi", minutes: 21, embed: true }
+    ],
+    sections: [
+      {
+        h: "Terminal là gì và bạn sắp cài những gì",
+        p: [
+          "Terminal là cửa sổ để ra lệnh cho máy bằng chữ thay vì bấm chuột. Máy chủ chạy web hầu như không có màn hình và chuột, nên đây là cách làm việc chính của nghề. Mỗi dòng bạn gõ là một lệnh, bấm Enter thì máy chạy và in kết quả ngay bên dưới.",
+          "Khóa học cần bốn thứ: một terminal Linux, trình soạn thảo VS Code, Node.js (chương trình chạy file JavaScript) và Git (công cụ lưu lịch sử code). Bài này dài vì có nhiều bước cài, nhưng chỉ làm một lần. Làm xong phải chạy được đoạn kiểm tra ở cuối bài."
+        ],
+        list: [
+          "PowerShell là terminal có sẵn của Windows. Nó dùng bộ lệnh khác Linux, nhiều lệnh trong khóa gõ vào đây sẽ báo lỗi.",
+          "Git Bash đi kèm Git cho Windows. Nó có một số lệnh Linux nhưng thiếu nhiều thứ khóa cần, như `apt`, `htop`, `systemctl`, `dig`.",
+          "WSL 2 là một máy Linux thật chạy trong Windows. Khóa dùng cách này: từ bài sau, mọi lệnh đều gõ trong Ubuntu của WSL.",
+          "macOS có sẵn Terminal gần giống Linux. Cài thêm Homebrew (brew.sh), chỗ nào khóa ghi `apt install` thì dùng `brew install`."
+        ]
+      },
+      {
+        h: "Windows: cài WSL và Ubuntu",
+        p: [
+          "Bấm phím Windows, gõ PowerShell, bấm chuột phải chọn Run as administrator rồi chạy lệnh dưới. Khởi động lại máy khi được yêu cầu, sau đó mở ứng dụng Ubuntu trong menu Start.",
+          "Lần đầu mở, Ubuntu hỏi tên người dùng và mật khẩu mới cho Linux. Khi gõ mật khẩu màn hình không hiện gì cả, đó là bình thường, cứ gõ rồi Enter. Nhớ mật khẩu này vì lệnh `sudo` sẽ hỏi lại.",
+          "Nếu báo lỗi `0x80370102` thì tính năng ảo hoá đang tắt trong BIOS/UEFI: vào phần cài đặt của máy khi khởi động, bật mục Intel VT-x hoặc AMD-V (SVM)."
+        ],
+        code: {
+          lang: "text",
+          file: "PowerShell (Run as administrator)",
+          src: `wsl --install
+# khởi động lại máy, mở Ubuntu, tạo người dùng, rồi quay lại đây kiểm tra:
+wsl -l -v
+
+  NAME      STATE           VERSION
+* Ubuntu    Running         2`
+        }
+      },
+      {
+        h: "Năm lệnh đầu tiên trong Ubuntu",
+        p: [
+          "Dòng `an@laptop:~$` là dấu nhắc: máy đang chờ bạn gõ. Chữ `~` là thư mục nhà của bạn, tức `/home/an`. Khi chép lệnh trong khóa, chỉ chép phần lệnh, bỏ phần chú thích sau dấu `#` cũng được.",
+          "Lệnh nào chạy mãi không dừng thì bấm `Ctrl+C`. Dán vào terminal Ubuntu bằng chuột phải hoặc `Ctrl+Shift+V`."
+        ],
+        code: {
+          lang: "bash",
+          file: "terminal",
+          src: `pwd                 # đang đứng ở thư mục nào
+ls                  # trong đây có gì
+mkdir -p ~/code     # tạo thư mục code trong nhà của bạn
+cd ~/code           # đi vào đó
+echo "xin chào" > thu.txt
+cat thu.txt         # in nội dung file ra màn hình`
+        }
+      },
+      {
+        h: "Cài công cụ và Node.js",
+        p: [
+          "`apt` là chợ phần mềm của Ubuntu, `sudo` là chạy với quyền quản trị. Dòng `apt install` dưới đây cài sẵn mọi công cụ dòng lệnh mà chương này dùng.",
+          "Node.js cài qua `fnm`, một trình quản lý phiên bản, vì mỗi dự án có thể cần một bản Node khác nhau. Tải script cài về, mở ra đọc lướt, rồi mới chạy: đừng chạy thẳng thứ vừa tải từ mạng khi chưa nhìn qua. Nếu thấy dòng `Not installing fnm due to missing dependencies.` thì máy thiếu `unzip`, chạy lại bước `apt install`. Trên macOS dùng `brew install fnm` và làm theo phần Shell Setup trong README của fnm.",
+          "Khóa dùng Node.js 24, bản hỗ trợ dài hạn (LTS) còn được vá lỗi tới 04/2028. Từ 28/10/2026, bản LTS mới nhất là 26; dự án mới ngoài khóa có thể chọn 26. Lịch hỗ trợ nằm ở github.com/nodejs/Release."
+        ],
+        code: {
+          lang: "bash",
+          file: "terminal (Ubuntu)",
+          src: `sudo apt update
+sudo apt install -y unzip curl git jq tree htop sysstat dnsutils traceroute tcpdump
+
+curl -fsSL https://fnm.vercel.app/install -o cai-fnm.sh
+less cai-fnm.sh          # đọc lướt, bấm q để thoát
+bash cai-fnm.sh
+source ~/.bashrc         # nạp lại cấu hình, hoặc đóng rồi mở lại Ubuntu
+
+fnm install 24
+fnm default 24
+node -v                  # v24.x.x`
+        }
+      },
+      {
+        h: "Git và VS Code",
+        p: [
+          "Git ghi tên và email của bạn vào mỗi lần lưu, nên phải khai trước. Dùng đúng email sẽ đăng ký GitHub.",
+          "Cài VS Code bản Windows từ code.visualstudio.com, rồi cài extension tên WSL. Từ Ubuntu, gõ `code .` trong thư mục dự án: VS Code mở ra và góc dưới bên trái phải hiện chữ `WSL: Ubuntu`. Không thấy chữ này nghĩa là bạn đang sửa file ở phía Windows.",
+          "Để code trong `~/code`, đừng để trong `/mnt/c/...` (ổ C của Windows). Đọc ghi chéo giữa hai hệ thống rất chậm, `npm install` có thể lâu gấp nhiều lần."
+        ],
+        code: {
+          lang: "bash",
+          file: "terminal (Ubuntu)",
+          src: `git config --global user.name "Nguyen Van An"
+git config --global user.email "an@example.com"
+git config --global init.defaultBranch main
+
+cd ~/code
+code .`
+        }
+      },
+      {
+        h: "Tự kiểm tra: đủ 6 dòng ĐẠT mới học tiếp",
+        p: [
+          "Trong VS Code tạo file `kiem-tra.sh` ở `~/code`, dán nội dung dưới đây rồi chạy `bash kiem-tra.sh`. Bạn chưa cần hiểu từng dòng, phần Linux sẽ dạy viết script như vậy. Dòng nào ghi THIẾU thì quay lại đúng mục đó."
+        ],
+        code: {
+          lang: "bash",
+          file: "kiem-tra.sh",
+          src: `#!/usr/bin/env bash
+dat()   { echo "ĐẠT   $1: $2"; }
+thieu() { echo "THIẾU $1: $2"; }
+
+he="$(uname -s)"
+case "$he" in
+  Linux|Darwin) dat he-dieu-hanh "$(uname -sr)" ;;
+  *) thieu he-dieu-hanh "đang ở $he, hãy mở Ubuntu rồi chạy lại" ;;
+esac
+
+ban="$(node -v 2>/dev/null)"; so="\${ban#v}"; so="\${so%%.*}"
+if [ "\${so:-0}" -ge 24 ]; then dat node "$ban"; else thieu node "cần bản 24 trở lên, đang có: \${ban:-chưa cài}"; fi
+
+ten="$(git config --global user.name)"; mail="$(git config --global user.email)"
+if [ -n "$ten" ] && [ -n "$mail" ]; then dat git "$ten <$mail>"; else thieu git "chưa khai user.name hoặc user.email"; fi
+
+vang=""
+for c in curl unzip jq tree htop dig; do command -v "$c" >/dev/null || vang="$vang $c"; done
+if [ -z "$vang" ]; then dat cong-cu "đủ"; else thieu cong-cu "chưa có:$vang"; fi
+
+if command -v code >/dev/null; then dat vscode "mở được bằng lệnh code"; else thieu vscode "chưa gọi được lệnh code"; fi
+
+case "$PWD" in
+  /mnt/*) thieu thu-muc "$PWD nằm bên Windows, hãy chuyển vào ~/code" ;;
+  *) dat thu-muc "$PWD" ;;
+esac`
+        }
+      },
+      {
+        h: "Cấu hình đi theo dự án",
+        p: [
+          "Ba file nhỏ giúp cả nhóm có cùng môi trường, bạn sẽ gặp chúng trong mọi dự án. `.node-version` chứa số `24` để fnm biết dùng bản nào. `.editorconfig` thống nhất cách thụt lề. `.gitattributes` với dòng `* text=auto eol=lf` giữ ký tự xuống dòng kiểu Linux, vì script bash lưu kiểu Windows (CRLF) sẽ không chạy được trên server."
+        ],
+        code: {
+          lang: "ini",
+          file: ".editorconfig",
+          src: `root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+indent_style = space
+indent_size = 2
+insert_final_newline = true`
+        }
+      }
+    ],
+    summary: [
+      "Trên Windows, học trong Ubuntu của WSL 2; PowerShell và Git Bash không thay thế được.",
+      "Cài công cụ bằng `sudo apt install`, cài Node 24 bằng fnm.",
+      "Để code trong `~/code`, mở bằng `code .` và nhìn thấy chữ `WSL: Ubuntu`.",
+      "Chạy `kiem-tra.sh`, đủ 6 dòng ĐẠT thì môi trường đã sẵn sàng."
+    ],
+    pitfalls: [
+      "Gõ lệnh Linux vào PowerShell: `ls -lah` báo lỗi tham số, `curl -I` đòi nhập Uri. Nhìn dấu nhắc: `PS C:\\>` là PowerShell, `an@laptop:~$` là Ubuntu.",
+      "Vừa cài fnm xong gõ `fnm` báo `command not found`: terminal đang mở chưa nạp cấu hình mới. Chạy `source ~/.bashrc` hoặc mở lại Ubuntu.",
+      "Để dự án trong `/mnt/c/Users/...`: Git và npm chạy chậm hẳn, và công cụ tự chạy lại khi sửa file có lúc không nhận ra thay đổi.",
+      "Script bash báo `bad interpreter: /usr/bin/env bash^M`: file được lưu kiểu CRLF. Bấm chữ CRLF ở góc dưới VS Code, đổi thành LF rồi lưu lại."
+    ],
+    quiz: [
+      {
+        q: "Dự án cũ ở công ty cần Node 22, dự án học cần Node 24, cùng nằm trên một máy. Vì sao nên cài Node bằng fnm?",
+        options: ["Để đổi phiên bản Node theo từng dự án", "Vì Node tải từ nodejs.org không có npm đi kèm", "Vì fnm giúp file JavaScript chạy nhanh hơn", "Vì bản cài từ nodejs.org không chạy được trên Linux"],
+        answer: 0,
+        explain: "fnm giữ nhiều bản Node cùng lúc và chuyển theo file `.node-version` của dự án. Bản cài từ nodejs.org vẫn có npm, vẫn chạy trên Linux và nhanh như nhau, chỉ là khó giữ hai bản song song."
+      },
+      {
+        q: "Dòng `* text=auto eol=lf` trong .gitattributes giải quyết vấn đề gì?",
+        options: ["Chặn commit file lớn hơn giới hạn cho phép", "Lưu file văn bản với ký tự xuống dòng LF thống nhất", "Tự động format code trước mỗi lần commit", "Mã hoá nội dung file trước khi đẩy lên remote"],
+        answer: 1,
+        explain: "Thuộc tính `eol=lf` giữ ký tự xuống dòng kiểu Linux, tránh CRLF từ Windows làm script bash báo `bad interpreter`. Nó không format code: việc đó do Prettier làm."
+      },
+      {
+        q: "Bạn mở dự án bằng `code .` nhưng `npm install` rất chậm. Gõ `pwd` thấy `/mnt/c/Users/an/du-an`. Nên làm gì?",
+        options: ["Chạy lại `npm install` trong PowerShell cho nhanh hơn", "Gỡ fnm rồi cài Node bằng bộ cài của Windows", "Chuyển dự án vào `~/code` trong Ubuntu rồi mở lại", "Tăng RAM cho WSL vì npm cần nhiều bộ nhớ để cài"],
+        answer: 2,
+        explain: "`/mnt/c` là ổ Windows, mỗi file phải đi qua lớp chuyển đổi giữa hai hệ thống, mà npm ghi hàng nghìn file nhỏ. Để trong thư mục nhà của Linux thì hết chậm. Tăng RAM hay đổi cách cài Node không đụng tới nguyên nhân này."
       }
     ]
   },
@@ -1133,6 +1414,116 @@ example.com.        300  IN  TXT    "v=spf1 include:_spf.provider.com ~all"`
         options: ["Luôn rẻ nhất khi hệ thống lên quy mô lớn", "Triển khai nhanh, nền tảng lo hạ tầng và TLS", "Được quyền root và tuỳ chỉnh kernel của máy", "Không cần domain hay DNS cho ứng dụng"],
         answer: 1,
         explain: "PaaS giảm công vận hành để bạn tập trung vào code. Đổi lại chi phí thường cao hơn khi lớn và bạn ít quyền kiểm soát hạ tầng."
+      }
+    ]
+  },
+
+  "p00.m1.t7": {
+    videos: [
+      { id: "FTUV0t6JaDA", title: "NAT Explained - Network Address Translation", channel: "PowerCert Animated Videos", lang: "en", minutes: 4, embed: true },
+      { id: "oZGZRtaGyG8", title: "What is a Subnet Mask??? (you NEED to know it!!)", channel: "NetworkChuck", lang: "en", minutes: 13, embed: true }
+    ],
+    sections: [
+      {
+        h: "Địa chỉ IP và các vùng private",
+        p: [
+          "Mỗi máy trong mạng cần một địa chỉ IP để gói tin biết đi tới đâu. IPv4 dài 32 bit, viết thành 4 số 0–255 như `192.168.1.10`, chỉ có khoảng 4,3 tỷ địa chỉ. IPv6 dài 128 bit, viết dạng hex như `2001:db8::1`.",
+          "Để tiết kiệm IPv4, RFC 1918 dành ba vùng private chỉ dùng trong mạng nội bộ, không được định tuyến trên Internet:"
+        ],
+        list: [
+          "`10.0.0.0/8` (10.0.0.0 – 10.255.255.255): hay dùng cho VPC.",
+          "`172.16.0.0/12` (172.16.0.0 – 172.31.255.255): chứa mạng bridge mặc định `172.17.0.0/16` của Docker.",
+          "`192.168.0.0/16`: mạng gia đình, văn phòng nhỏ.",
+          "`127.0.0.1` là loopback (chính máy mình)."
+        ]
+      },
+      {
+        h: "Subnet và ký hiệu CIDR",
+        p: [
+          "CIDR (RFC 4632) viết dải địa chỉ dạng `địa_chỉ/prefix`. Số sau `/` là số bit đầu dành cho phần mạng, phần còn lại cho máy. `/24` còn 8 bit nên có 2^8 = 256 địa chỉ; `/16` có 65.536 địa chỉ. Prefix càng lớn mạng càng nhỏ: `/32` là một địa chỉ, `/0` là tất cả.",
+          "Ví dụ: VPC `10.0.0.0/16` chia subnet public `10.0.1.0/24` cho load balancer và subnet private `10.0.2.0/24` cho NestJS và PostgreSQL. AWS giữ lại 5 địa chỉ mỗi subnet. Trong security group, `0.0.0.0/0` là mọi nơi, còn `10.0.0.0/16` chỉ là máy trong VPC.",
+          "`net.BlockList` của Node kiểm tra IP thuộc dải nào, hữu ích để chặn SSRF khi server tải URL do người dùng gửi."
+        ],
+        code: {
+          lang: "typescript",
+          file: "src/common/private-ip.ts",
+          src: `import { BlockList, isIPv4 } from 'node:net';
+
+const privateRanges = new BlockList();
+privateRanges.addSubnet('10.0.0.0', 8);
+privateRanges.addSubnet('172.16.0.0', 12);
+privateRanges.addSubnet('192.168.0.0', 16);
+privateRanges.addSubnet('127.0.0.0', 8); // loopback
+
+export function isPrivateIPv4(ip: string): boolean {
+  return isIPv4(ip) && privateRanges.check(ip, 'ipv4');
+}
+
+console.log(isPrivateIPv4('172.31.255.1')); // true
+console.log(isPrivateIPv4('172.32.0.1'));   // false, ngoài /12
+console.log(isPrivateIPv4('8.8.8.8'));      // false`
+        }
+      },
+      {
+        h: "NAT: nhiều máy dùng chung một IP public",
+        p: [
+          "NAT (Network Address Translation) cho cả nhà dùng chung một IP public. Khi laptop `192.168.1.10` gọi ra Internet, router thay địa chỉ nguồn bằng IP public của nó và ghi ánh xạ vào bảng NAT để dịch ngược gói trả về. Kết nối từ ngoài không tự vào được máy nội bộ, trừ khi cấu hình port forwarding.",
+          "Trên cloud, server ở subnet private gọi API bên ngoài qua NAT gateway. Docker dùng NAT khi chạy `-p 8080:3000`: cổng 8080 của host chuyển vào cổng 3000 của container. Khi đối tác cần whitelist IP, hãy đưa IP public của NAT gateway, không phải IP private của server."
+        ]
+      },
+      {
+        h: "Port và socket",
+        p: [
+          "IP đưa gói tin tới đúng máy; port (0–65535) chọn đúng tiến trình. Theo RFC 6335: 0–1023 là System Ports (22 SSH, 443 HTTPS), 1024–49151 là User Ports (5432 PostgreSQL, 6379 Redis), 49152–65535 là Dynamic Ports. Trên Linux, mở cổng dưới 1024 cần quyền đặc biệt, nên app Node thường chạy cổng 3000 sau Nginx.",
+          "Kết nối TCP được xác định bởi bộ bốn: IP và port nguồn, IP và port đích; port phía client do hệ điều hành cấp tạm. Socket là đầu mút gắn với IP và port đó. Server lắng nghe `127.0.0.1:3000` chỉ nhận kết nối từ chính máy, phải lắng nghe `0.0.0.0:3000` mới nhận từ mạng. Đây là lỗi kinh điển khi app trong container chạy nhưng host gọi không được."
+        ],
+        code: {
+          lang: "bash",
+          file: "terminal",
+          src: `# IP của các interface trên máy (Linux)
+ip -4 addr show
+
+# Tiến trình nào đang lắng nghe cổng nào, trên địa chỉ nào
+ss -tlnp
+
+# IP public mà Internet nhìn thấy (sau NAT)
+curl -s https://ifconfig.me
+
+# Dải CIDR của mạng bridge mặc định trong Docker
+docker network inspect bridge --format '{{(index .IPAM.Config 0).Subnet}}'`
+        }
+      }
+    ],
+    summary: [
+      "IPv4 dài 32 bit, IPv6 dài 128 bit; RFC 1918 dành 10/8, 172.16/12 và 192.168/16 cho mạng private",
+      "Trong CIDR, prefix /n giữ n bit cho phần mạng; /24 có 256 địa chỉ, /16 có 65.536 địa chỉ",
+      "NAT cho nhiều máy private đi ra Internet qua một IP public nhưng chặn kết nối tự đi vào",
+      "Port chọn tiến trình trên máy; kết nối TCP xác định bởi IP và port của hai đầu",
+      "Server phải lắng nghe 0.0.0.0 thay vì 127.0.0.1 để nhận kết nối từ ngoài container hoặc máy"
+    ],
+    pitfalls: [
+      "Đặt dải VPC hoặc mạng Docker trùng dải mạng văn phòng/VPN khiến gói tin đi nhầm đường, rất khó debug",
+      "Mở security group `0.0.0.0/0` cho cổng database 5432 thay vì chỉ cho dải CIDR của subnet app",
+      "Đưa IP private của server cho đối tác whitelist, trong khi request thực tế đi ra bằng IP của NAT gateway"
+    ],
+    quiz: [
+      {
+        q: "Subnet `10.0.2.0/24` có tổng cộng bao nhiêu địa chỉ IPv4?",
+        options: ["24 địa chỉ", "65.536 địa chỉ", "256 địa chỉ", "16.777.216 địa chỉ"],
+        answer: 2,
+        explain: "/24 giữ 24 bit cho phần mạng, còn 32 − 24 = 8 bit cho máy, tức 2^8 = 256 địa chỉ. 65.536 là của /16, 16.777.216 là của /8."
+      },
+      {
+        q: "Địa chỉ nào nằm trong vùng private theo RFC 1918?",
+        options: ["172.20.5.9", "172.32.0.1", "192.169.1.1", "11.0.0.1"],
+        answer: 0,
+        explain: "Vùng 172.16.0.0/12 kéo dài từ 172.16.0.0 đến 172.31.255.255 nên 172.20.5.9 là private. 172.32.0.1 và 192.169.1.1 nằm ngay ngoài biên các vùng private."
+      },
+      {
+        q: "App Node trong container chạy bình thường, đã `-p 8080:3000`, nhưng từ host gọi `localhost:8080` không được. Nguyên nhân thường gặp là gì?",
+        options: ["Cổng 8080 thuộc nhóm Dynamic Ports", "Docker không dùng NAT khi chạy trên Linux", "Container chưa được cấp địa chỉ IPv6", "App chỉ lắng nghe 127.0.0.1 trong container"],
+        answer: 3,
+        explain: "127.0.0.1 trong container là loopback của riêng container, nên kết nối được chuyển từ host vào không tới được app. Cần lắng nghe 0.0.0.0. Cổng 8080 là User Port và Docker vẫn dùng NAT cho port mapping."
       }
     ]
   },
@@ -2561,211 +2952,6 @@ git log --all -p -S 'AKIA' # tìm chuỗi nghi là AWS access key trong lịch s
         options: ["Nhắc nhở trong README", "Push protection của GitHub kết hợp gitleaks ở pre-commit và CI", "Chỉ review bằng mắt", "Mã hoá Base64 secret trong code"],
         answer: 1,
         explain: "Nhiều lớp tự động bắt được lỗi con người. Base64 không phải mã hoá bảo mật, còn review bằng mắt dễ bỏ sót."
-      }
-    ]
-  },
-
-  "p00.m0.t6": {
-    videos: [
-      { id: "DMnOs7mMzhw", title: "1. Cài đặt môi trường cho dự án (NVM, Node, Git, Yarn...vv) | ReactJS + Material UI | TrungQuanDev", channel: "TrungQuanDev - Một Lập Trình Viên", lang: "vi", minutes: 21, embed: true }
-    ],
-    "sections": [
-      {
-        "h": "Vì sao cần chuẩn bị môi trường ngay từ đầu",
-        "p": [
-          "Môi trường lập trình là bộ công cụ bạn dùng mỗi ngày: trình soạn thảo code, terminal, Git và runtime của ngôn ngữ (ở khóa này là Node.js). Cài đúng một lần giúp bạn tránh hàng loạt lỗi vặt kiểu `node: command not found`, lệch phiên bản giữa máy bạn và máy đồng đội, hay file bị đổi ký tự xuống dòng khi commit.",
-          "Nguyên tắc chung: mọi thứ phải lặp lại được. Phiên bản Node của dự án được ghi vào file, cấu hình editor được ghi vào repo, để người mới clone về là chạy được như bạn."
-        ]
-      },
-      {
-        "h": "Bộ công cụ tối thiểu",
-        "p": [
-          "Trình soạn thảo phổ biến nhất hiện nay là VS Code. Hãy cài thêm vài extension cơ bản rồi học phím tắt mở file nhanh (Ctrl+P), tìm trong toàn dự án (Ctrl+Shift+F) và đổi tên biến an toàn (F2).",
-          "Không cài Node trực tiếp từ file cài đặt nếu bạn làm nhiều dự án. Hãy dùng trình quản lý phiên bản như `fnm` hoặc `nvm` (trên Windows có dự án riêng là nvm-windows), để mỗi dự án dùng đúng phiên bản của nó. Phiên bản LTS hiện hành cho production là Node.js 24."
-        ],
-        "list": [
-          "VS Code + extension: ESLint, Prettier, EditorConfig, GitLens, Docker",
-          "Git: cấu hình `user.name`, `user.email` trước lần commit đầu tiên",
-          "Terminal: trên Windows nên dùng WSL 2 (Ubuntu) để có môi trường giống server Linux",
-          "Node.js qua fnm/nvm, kèm file `.nvmrc` hoặc `.node-version` trong repo"
-        ],
-        "code": {
-          "lang": "bash",
-          "file": "terminal",
-          "src": "# Cài fnm (macOS/Linux/WSL), sau đó mở terminal mới\ncurl -fsSL https://fnm.vercel.app/install | bash\n\nfnm install 24          # cài Node 24 LTS\nfnm use 24\nnode -v && npm -v\n\n# Ghi phiên bản vào repo để cả nhóm dùng giống nhau\necho \"24\" > .node-version\n\n# Git: danh tính và nhánh mặc định\ngit config --global user.name \"Nguyen Van A\"\ngit config --global user.email \"a@example.com\"\ngit config --global init.defaultBranch main"
-        }
-      },
-      {
-        "h": "Chuẩn hoá cấu hình trong repo",
-        "p": [
-          "File `.editorconfig` thống nhất cách thụt lề và ký tự xuống dòng cho mọi editor. File `.gitattributes` với dòng `* text=auto eol=lf` giúp repo luôn lưu kiểu xuống dòng LF, tránh lỗi script bash chạy hỏng trên Linux vì ký tự CRLF từ Windows.",
-          "Thư mục `.vscode/extensions.json` có thể gợi ý extension cho cả nhóm. Khi người mới mở dự án, VS Code tự hỏi có muốn cài các extension đó không."
-        ],
-        "code": {
-          "lang": "ini",
-          "file": ".editorconfig",
-          "src": "root = true\n\n[*]\ncharset = utf-8\nend_of_line = lf\nindent_style = space\nindent_size = 2\ninsert_final_newline = true\ntrim_trailing_whitespace = true"
-        }
-      }
-    ],
-    "summary": [
-      "Cài Node bằng trình quản lý phiên bản (fnm/nvm) và ghi phiên bản vào repo",
-      "Trên Windows, dùng WSL 2 để có môi trường giống server Linux",
-      "Cấu hình Git danh tính trước lần commit đầu tiên",
-      "Dùng .editorconfig và .gitattributes để cả nhóm có cùng định dạng file"
-    ],
-    "pitfalls": [
-      "Cài Node bằng file cài đặt rồi không đổi được phiên bản khi dự án yêu cầu bản khác",
-      "Code trên thư mục Windows (/mnt/c) trong WSL làm Git và npm chạy rất chậm, nên để code trong thư mục home của Linux",
-      "Commit file có ký tự xuống dòng CRLF khiến script bash lỗi `bad interpreter` trên server"
-    ],
-    "quiz": [
-      {
-        "q": "Vì sao nên cài Node bằng fnm hoặc nvm thay vì file cài đặt?",
-        "options": [
-          "Để chuyển nhanh giữa các phiên bản Node theo từng dự án",
-          "Vì file cài đặt không có npm đi kèm",
-          "Vì fnm chạy JavaScript nhanh hơn Node gốc",
-          "Vì file cài đặt chỉ hỗ trợ phiên bản cũ"
-        ],
-        "answer": 0,
-        "explain": "Trình quản lý phiên bản cho phép mỗi dự án dùng đúng phiên bản Node của nó. Node cài từ file cài đặt vẫn có npm và chạy nhanh như nhau."
-      },
-      {
-        "q": "Dòng `* text=auto eol=lf` trong .gitattributes giải quyết vấn đề gì?",
-        "options": [
-          "Chặn commit file lớn hơn giới hạn cho phép",
-          "Lưu file văn bản với ký tự xuống dòng LF thống nhất",
-          "Tự động format code trước mỗi lần commit",
-          "Mã hoá nội dung file trước khi đẩy lên remote"
-        ],
-        "answer": 1,
-        "explain": "Thuộc tính eol=lf chuẩn hoá ký tự xuống dòng, tránh CRLF từ Windows làm hỏng script trên Linux. Nó không format code hay mã hoá file."
-      },
-      {
-        "q": "Trên Windows, lựa chọn nào giúp môi trường dev giống server Linux nhất?",
-        "options": [
-          "Dùng PowerShell với các alias giống lệnh Linux",
-          "Dùng Git Bash cho mọi tác vụ phát triển",
-          "Dùng WSL 2 và để code trong thư mục home của Linux",
-          "Cài Docker Desktop và không cần gì thêm"
-        ],
-        "answer": 2,
-        "explain": "WSL 2 chạy kernel Linux thật. Để code trong filesystem của Linux giúp Git, npm và file watcher chạy nhanh và đúng như trên server."
-      }
-    ]
-  },
-  "p00.m1.t7": {
-    videos: [
-      { id: "FTUV0t6JaDA", title: "NAT Explained - Network Address Translation", channel: "PowerCert Animated Videos", lang: "en", minutes: 4, embed: true },
-      { id: "oZGZRtaGyG8", title: "What is a Subnet Mask??? (you NEED to know it!!)", channel: "NetworkChuck", lang: "en", minutes: 13, embed: true }
-    ],
-    sections: [
-      {
-        h: "Địa chỉ IP và các vùng private",
-        p: [
-          "Mỗi máy trong mạng cần một địa chỉ IP để gói tin biết đi tới đâu. IPv4 dài 32 bit, viết thành 4 số 0–255 như `192.168.1.10`, chỉ có khoảng 4,3 tỷ địa chỉ. IPv6 dài 128 bit, viết dạng hex như `2001:db8::1`.",
-          "Để tiết kiệm IPv4, RFC 1918 dành ba vùng private chỉ dùng trong mạng nội bộ, không được định tuyến trên Internet:"
-        ],
-        list: [
-          "`10.0.0.0/8` (10.0.0.0 – 10.255.255.255): hay dùng cho VPC.",
-          "`172.16.0.0/12` (172.16.0.0 – 172.31.255.255): chứa mạng bridge mặc định `172.17.0.0/16` của Docker.",
-          "`192.168.0.0/16`: mạng gia đình, văn phòng nhỏ.",
-          "`127.0.0.1` là loopback (chính máy mình)."
-        ]
-      },
-      {
-        h: "Subnet và ký hiệu CIDR",
-        p: [
-          "CIDR (RFC 4632) viết dải địa chỉ dạng `địa_chỉ/prefix`. Số sau `/` là số bit đầu dành cho phần mạng, phần còn lại cho máy. `/24` còn 8 bit nên có 2^8 = 256 địa chỉ; `/16` có 65.536 địa chỉ. Prefix càng lớn mạng càng nhỏ: `/32` là một địa chỉ, `/0` là tất cả.",
-          "Ví dụ: VPC `10.0.0.0/16` chia subnet public `10.0.1.0/24` cho load balancer và subnet private `10.0.2.0/24` cho NestJS và PostgreSQL. AWS giữ lại 5 địa chỉ mỗi subnet. Trong security group, `0.0.0.0/0` là mọi nơi, còn `10.0.0.0/16` chỉ là máy trong VPC.",
-          "`net.BlockList` của Node kiểm tra IP thuộc dải nào, hữu ích để chặn SSRF khi server tải URL do người dùng gửi."
-        ],
-        code: {
-          lang: "typescript",
-          file: "src/common/private-ip.ts",
-          src: `import { BlockList, isIPv4 } from 'node:net';
-
-const privateRanges = new BlockList();
-privateRanges.addSubnet('10.0.0.0', 8);
-privateRanges.addSubnet('172.16.0.0', 12);
-privateRanges.addSubnet('192.168.0.0', 16);
-privateRanges.addSubnet('127.0.0.0', 8); // loopback
-
-export function isPrivateIPv4(ip: string): boolean {
-  return isIPv4(ip) && privateRanges.check(ip, 'ipv4');
-}
-
-console.log(isPrivateIPv4('172.31.255.1')); // true
-console.log(isPrivateIPv4('172.32.0.1'));   // false, ngoài /12
-console.log(isPrivateIPv4('8.8.8.8'));      // false`
-        }
-      },
-      {
-        h: "NAT: nhiều máy dùng chung một IP public",
-        p: [
-          "NAT (Network Address Translation) cho cả nhà dùng chung một IP public. Khi laptop `192.168.1.10` gọi ra Internet, router thay địa chỉ nguồn bằng IP public của nó và ghi ánh xạ vào bảng NAT để dịch ngược gói trả về. Kết nối từ ngoài không tự vào được máy nội bộ, trừ khi cấu hình port forwarding.",
-          "Trên cloud, server ở subnet private gọi API bên ngoài qua NAT gateway. Docker dùng NAT khi chạy `-p 8080:3000`: cổng 8080 của host chuyển vào cổng 3000 của container. Khi đối tác cần whitelist IP, hãy đưa IP public của NAT gateway, không phải IP private của server."
-        ]
-      },
-      {
-        h: "Port và socket",
-        p: [
-          "IP đưa gói tin tới đúng máy; port (0–65535) chọn đúng tiến trình. Theo RFC 6335: 0–1023 là System Ports (22 SSH, 443 HTTPS), 1024–49151 là User Ports (5432 PostgreSQL, 6379 Redis), 49152–65535 là Dynamic Ports. Trên Linux, mở cổng dưới 1024 cần quyền đặc biệt, nên app Node thường chạy cổng 3000 sau Nginx.",
-          "Kết nối TCP được xác định bởi bộ bốn: IP và port nguồn, IP và port đích; port phía client do hệ điều hành cấp tạm. Socket là đầu mút gắn với IP và port đó. Server lắng nghe `127.0.0.1:3000` chỉ nhận kết nối từ chính máy, phải lắng nghe `0.0.0.0:3000` mới nhận từ mạng. Đây là lỗi kinh điển khi app trong container chạy nhưng host gọi không được."
-        ],
-        code: {
-          lang: "bash",
-          file: "terminal",
-          src: `# IP của các interface trên máy (Linux)
-ip -4 addr show
-
-# Tiến trình nào đang lắng nghe cổng nào, trên địa chỉ nào
-ss -tlnp
-
-# IP public mà Internet nhìn thấy (sau NAT)
-curl -s https://ifconfig.me
-
-# Dải CIDR của mạng bridge mặc định trong Docker
-docker network inspect bridge --format '{{(index .IPAM.Config 0).Subnet}}'`
-        }
-      }
-    ],
-    summary: [
-      "IPv4 dài 32 bit, IPv6 dài 128 bit; RFC 1918 dành 10/8, 172.16/12 và 192.168/16 cho mạng private",
-      "Trong CIDR, prefix /n giữ n bit cho phần mạng; /24 có 256 địa chỉ, /16 có 65.536 địa chỉ",
-      "NAT cho nhiều máy private đi ra Internet qua một IP public nhưng chặn kết nối tự đi vào",
-      "Port chọn tiến trình trên máy; kết nối TCP xác định bởi IP và port của hai đầu",
-      "Server phải lắng nghe 0.0.0.0 thay vì 127.0.0.1 để nhận kết nối từ ngoài container hoặc máy"
-    ],
-    pitfalls: [
-      "Đặt dải VPC hoặc mạng Docker trùng dải mạng văn phòng/VPN khiến gói tin đi nhầm đường, rất khó debug",
-      "Mở security group `0.0.0.0/0` cho cổng database 5432 thay vì chỉ cho dải CIDR của subnet app",
-      "Đưa IP private của server cho đối tác whitelist, trong khi request thực tế đi ra bằng IP của NAT gateway"
-    ],
-    quiz: [
-      {
-        q: "Subnet `10.0.2.0/24` có tổng cộng bao nhiêu địa chỉ IPv4?",
-        options: ["24 địa chỉ", "65.536 địa chỉ", "256 địa chỉ", "16.777.216 địa chỉ"],
-        answer: 2,
-        explain: "/24 giữ 24 bit cho phần mạng, còn 32 − 24 = 8 bit cho máy, tức 2^8 = 256 địa chỉ. 65.536 là của /16, 16.777.216 là của /8."
-      },
-      {
-        q: "Địa chỉ nào nằm trong vùng private theo RFC 1918?",
-        options: ["172.20.5.9", "172.32.0.1", "192.169.1.1", "11.0.0.1"],
-        answer: 0,
-        explain: "Vùng 172.16.0.0/12 kéo dài từ 172.16.0.0 đến 172.31.255.255 nên 172.20.5.9 là private. 172.32.0.1 và 192.169.1.1 nằm ngay ngoài biên các vùng private."
-      },
-      {
-        q: "App Node trong container chạy bình thường, đã `-p 8080:3000`, nhưng từ host gọi `localhost:8080` không được. Nguyên nhân thường gặp là gì?",
-        options: [
-          "Cổng 8080 thuộc nhóm Dynamic Ports",
-          "Docker không dùng NAT khi chạy trên Linux",
-          "Container chưa được cấp địa chỉ IPv6",
-          "App chỉ lắng nghe 127.0.0.1 trong container"
-        ],
-        answer: 3,
-        explain: "127.0.0.1 trong container là loopback của riêng container, nên kết nối được chuyển từ host vào không tới được app. Cần lắng nghe 0.0.0.0. Cổng 8080 là User Port và Docker vẫn dùng NAT cho port mapping."
       }
     ]
   }

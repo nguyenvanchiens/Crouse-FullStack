@@ -1933,6 +1933,168 @@ jobs:
       }
     ]
   },
+  "p08.m1.t9": {
+    sections: [
+      {
+        h: "Vì sao phải tập viết từ file trống",
+        p: [
+          "Ở chỗ làm, bạn hiếm khi được yêu cầu \"giải thích workflow này\". Câu thường gặp là: \"repo mới của đội thanh toán chưa có CI, chiều nay dựng giúp\". Người chỉ quen chép file cũ sẽ mang theo cả lỗi cũ: quyền thừa, action ghim theo tag, `cancel-in-progress` cắt ngang deploy.",
+          "Bài này không có cú pháp mới. Nó cho bạn một trình tự viết để không phải nhớ hết mọi thứ cùng lúc, rồi bạn tự viết một workflow hoàn chỉnh ở phần bài tập."
+        ]
+      },
+      {
+        h: "Viết yêu cầu thành lời trước",
+        p: [
+          "Trước khi gõ YAML, viết ra khoảng mười dòng yêu cầu. Mỗi dòng phải kiểm được bằng cách nhìn vào một lần chạy. Dưới đây là yêu cầu của một repo nhỏ `mail-worker`: không có database, chỉ cần test và đẩy image."
+        ],
+        code: {
+          lang: "text",
+          file: "yeu-cau.txt",
+          src: `1. Chạy khi có PR vào main và khi push main.
+2. Token mặc định chỉ đọc code.
+3. Job test: Node 24, cài đúng lockfile, chạy test. Treo quá 10 phút thì dừng.
+4. Job image chỉ chạy khi test xanh.
+5. PR vẫn build image để biết Dockerfile còn chạy, nhưng không push.
+6. Push main thì push image với tag là git sha đầy đủ.
+7. Chỉ job image có quyền ghi package.
+8. PR có commit mới thì huỷ lần chạy cũ. Trên main thì không huỷ.`
+        }
+      },
+      {
+        h: "Dựng khung rồi mới điền step",
+        p: [
+          "Thứ tự viết giúp ít sót: `on`, `permissions`, `concurrency`, danh sách job với `needs`, rồi mới tới từng step. Bốn thứ đầu quyết định ai chạy, chạy khi nào, có quyền gì; sai ở đó thì step đúng cũng vô ích.",
+          "Đọc file dưới đây cùng với danh sách yêu cầu, tự gạch từng dòng. Chú ý `push: ${{ github.event_name == 'push' }}`: cùng một step dùng cho cả PR và main, nên không có hai đoạn build phải giữ giống nhau."
+        ],
+        code: {
+          lang: "yaml",
+          file: ".github/workflows/ci.yml",
+          src: `name: ci
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-\${{ github.ref }}
+  cancel-in-progress: \${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm test
+
+  image:
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - if: github.event_name == 'push'
+        uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
+        with:
+          registry: ghcr.io
+          username: \${{ github.actor }}
+          password: \${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          push: \${{ github.event_name == 'push' }}
+          tags: ghcr.io/my-org/mail-worker:\${{ github.sha }}`
+        }
+      },
+      {
+        h: "Thêm quét image và deploy",
+        p: [
+          "Quét phải nằm TRƯỚC lúc đẩy lên registry, nếu không image lỗi đã nằm sẵn đó cho ai cũng kéo được. Cách làm trong một job: build với `load: true` (image nằm trên máy runner), chạy Trivy trên tag đó, rồi mới push. Không build lại lần hai để push: đẩy đúng image vừa quét bằng `docker push`.",
+          "Job deploy gọi workflow dùng chung thì không có `steps`, chỉ có `uses` và `with`. Ba thứ phải viết ở chính job gọi: `needs` (deploy sau khi có image), `if` (chỉ trên main) và `permissions` (workflow được gọi không tự xin thêm quyền được). Muốn deploy không chồng nhau, đặt `concurrency` riêng cho job đó với `cancel-in-progress: false`."
+        ],
+        code: {
+          lang: "yaml",
+          file: "đoạn trích",
+          src: `      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          load: true                 # để image trên runner, chưa đẩy đi đâu
+          tags: \${{ env.IMAGE }}
+      - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: \${{ env.IMAGE }}
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"             # mặc định là 0: có lỗ hổng vẫn xanh
+      - if: github.event_name == 'push'
+        run: docker push "$IMAGE"`
+        }
+      },
+      {
+        h: "Tự kiểm trước khi push",
+        p: [
+          "Sai một dấu cách là phải push thêm một commit \"fix ci\". `actionlint` bắt được phần lớn lỗi trên máy bạn: sai tên khoá, `needs` trỏ tới job không có, biểu thức sai kiểu, script shell có lỗi. Chạy bằng Docker thì không cần cài gì.",
+          "Lint không thấy được lỗi logic. Hãy mở một PR thử có test đỏ và xác nhận job image bị bỏ qua, rồi mở PR có Dockerfile hỏng và xác nhận check đỏ. Một pipeline chưa từng đỏ thì bạn chưa biết nó có chặn được gì không."
+        ],
+        code: {
+          lang: "bash",
+          file: "terminal",
+          src: `docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:latest -color
+gh pr checks --watch            # theo dõi các check của PR hiện tại
+gh run view --log-failed        # chỉ in log của step đỏ`
+        }
+      }
+    ],
+    summary: [
+      "Viết yêu cầu thành lời, mỗi dòng kiểm được, rồi mới viết YAML.",
+      "Thứ tự: `on`, `permissions`, `concurrency`, job và `needs`, cuối cùng là step.",
+      "PR build và quét nhưng không push; main push đúng image vừa quét, tag là git sha.",
+      "Dùng actionlint để bắt lỗi cú pháp, dùng PR cố tình hỏng để kiểm logic."
+    ],
+    pitfalls: [
+      "Chỉ build image trên main: Dockerfile hỏng qua được PR, main đỏ sau khi merge và chặn cả đội.",
+      "Quên `exit-code: \"1\"` ở Trivy: log in ra hàng chục lỗ hổng CRITICAL mà job vẫn xanh.",
+      "Đặt `cancel-in-progress: true` cho cả workflow có deploy: hai lần merge sát nhau, lần đầu bị cắt giữa lúc migrate.",
+      "Build một lần để quét, build lần nữa để push: thứ được đẩy lên không phải thứ đã quét, vì base image hoặc gói hệ thống có thể đã đổi giữa hai lần."
+    ],
+    quiz: [
+      {
+        q: "Job image có `needs: test` và `if: github.ref == 'refs/heads/main'`. PR làm hỏng Dockerfile. Khi nào đội phát hiện?",
+        options: ["Ngay trên PR, vì job test chạy lệnh trong Dockerfile", "Ngay trên PR, vì job bị bỏ qua sẽ làm check chuyển đỏ", "Sau khi merge, lúc main chạy job image và báo đỏ", "Lúc deploy production, vì không có job nào build image"],
+        answer: 2,
+        explain: "Trên PR job image bị bỏ qua, và bị bỏ qua thì được tính là qua, không phải đỏ. Hãy build ở cả PR và chỉ chặn riêng bước push."
+      },
+      {
+        q: "Job `deploy` gọi `./.github/workflows/deploy.yml` để lấy quyền AWS qua OIDC. Khai báo `id-token: write` ở đâu là đủ?",
+        options: ["Ở job gọi, và workflow được gọi dùng trong mức đó", "Chỉ ở workflow được gọi, vì nơi đó mới dùng token", "Ở phần `secrets: inherit` để token được truyền xuống", "Không cần, vì `GITHUB_TOKEN` luôn xin được token OIDC"],
+        answer: 0,
+        explain: "Quyền chỉ giảm khi đi vào trong. Nơi gọi không cấp thì file bị từ chối ngay khi đọc. `secrets: inherit` truyền secret, không liên quan tới quyền của token."
+      },
+      {
+        q: "Trivy in ra 4 lỗ hổng CRITICAL đã có bản vá, nhưng job vẫn xanh và image được đẩy lên. Nguyên nhân hợp lý nhất?",
+        options: ["`ignore-unfixed: true` bỏ qua các lỗ hổng đã có bản vá", "Chưa đặt `exit-code: \"1\"`, nên Trivy chỉ in báo cáo", "Trivy chỉ làm đỏ job khi chạy trên nhánh `main`", "Bước push không có `if: failure()` để dừng lại"],
+        answer: 1,
+        explain: "Mặc định Trivy kết thúc với mã 0 dù tìm thấy lỗ hổng. `ignore-unfixed` làm điều ngược lại với lựa chọn đầu: nó bỏ qua lỗi CHƯA có bản vá."
+      }
+    ]
+  },
   "p08.m2.t0": {
     videos: [
       { id: "IV5MQUEUx44", title: "GitLab for Everyone: Your First CI/CD Pipeline Explained", channel: "GitLab", lang: "en", minutes: 10, embed: true },
@@ -1956,7 +2118,8 @@ jobs:
       {
         h: "Ví dụ với workflow rules và DAG",
         p: [
-          "Khối `workflow: rules:` dưới đây là mẫu phổ biến để tránh pipeline chạy hai lần (một cho branch, một cho merge request). Job `build` dùng `needs` nên chạy ngay khi `test` xong, không cần chờ `lint`."
+          "Khối `workflow: rules:` dưới đây là mẫu phổ biến để tránh pipeline chạy hai lần (một cho branch, một cho merge request). Job `build` cần cả `lint` và `test`.",
+          "Vì sao phải ghi cả hai: có `needs` thì job không chờ stage trước nữa, chỉ chờ đúng những job được liệt kê. Viết `needs: [test]` thì `lint` đỏ mà image vẫn được build và nút deploy vẫn hiện ra."
         ],
         code: {
           lang: "yaml",
@@ -1973,16 +2136,16 @@ stages: [test, build, deploy]
 default:
   image: node:24-alpine
   interruptible: true
+  cache:                       # đặt ở default để mọi job dùng chung, không chỉ job lint
+    key:
+      files: [package-lock.json]
+    paths: [.npm/]
 
 lint:
   stage: test
   script:
     - npm ci --cache .npm --prefer-offline
     - npm run lint
-  cache:
-    key:
-      files: [package-lock.json]
-    paths: [.npm/]
 
 test:
   stage: test
@@ -1997,7 +2160,7 @@ test:
 
 build:
   stage: build
-  needs: [test]
+  needs: [lint, test]
   rules:
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
   script:
@@ -2034,26 +2197,27 @@ deploy_production:
     pitfalls: [
       "Không có `workflow: rules:`, mỗi push vào nhánh có MR tạo hai pipeline.",
       "Để variable production không Protected, mọi nhánh đều đọc được.",
+      "Viết `needs: [test]` mà quên `lint`: lint đỏ, pipeline hiện màu đỏ, nhưng image vẫn được build và deploy được.",
       "Dùng executor `shell` trên máy dùng chung, job này đọc được file của job khác."
     ],
     quiz: [
       {
-        q: "Trong GitLab CI hiện hành, nên dùng gì để quyết định khi nào job chạy?",
-        options: ["only/except", "rules", "when: always ở mọi job", "tags"],
+        q: "Mỗi lần push vào nhánh đang có merge request, GitLab tạo hai pipeline giống nhau. Sửa ở đâu?",
+        options: ["Thêm `interruptible: true` cho mọi job trong file","Thêm `workflow: rules:` để bỏ pipeline nhánh khi đã có MR","Thêm `needs: []` để các job không chạy lặp lại nhau","Thêm `only: [merge_requests]` vào từng job test"],
         answer: 1,
-        explain: "`rules:` là cú pháp khuyến nghị, linh hoạt hơn only/except. `tags` dùng để chọn runner, không phải điều kiện chạy."
+        explain: "`workflow: rules:` quyết định cả pipeline có được tạo không. `interruptible` chỉ huỷ pipeline cũ khi có commit mới, không ngăn hai pipeline của cùng một commit."
       },
       {
-        q: "Tác dụng của `needs:` trong GitLab CI?",
-        options: ["Chọn runner cho job theo tags","Lưu cache giữa các pipeline","Cho job chạy khi job nó cần xong, không chờ cả stage","Khai báo biến môi trường cho job"],
+        q: "Stage `test` có `lint` và `test`. Job `build` ở stage sau có `needs: [test]`. `lint` đỏ thì sao?",
+        options: ["`build` vẫn chạy, vì `needs` chỉ chờ job được liệt kê","`build` bị bỏ qua, vì cả stage trước phải xanh hết","`build` chờ người bấm nút, vì stage trước có lỗi","`build` chạy rồi bị huỷ ngay khi `lint` chuyển đỏ"],
+        answer: 0,
+        explain: "Không có `needs` thì job chờ cả stage. Có `needs` thì thứ tự stage không còn chặn nó nữa. Muốn chặn bởi lint thì liệt kê cả lint."
+      },
+      {
+        q: "Dự án dùng GitLab bản Free, cần giới hạn ai được bấm deploy production. Cách nào dùng được?",
+        options: ["Protected environment với danh sách người duyệt","Deployment approvals yêu cầu hai người chấp thuận","`when: manual` trên nhánh protected, biến đặt Protected","`tags: [production]` để chỉ runner production nhận job"],
         answer: 2,
-        explain: "`needs` biến pipeline thành DAG. Chọn runner dùng `tags`; cache dùng `cache`."
-      },
-      {
-        q: "Trong GitLab, tính năng gần nhất với Required reviewers của GitHub là gì?",
-        options: ["Khoá `cache:` với key theo lockfile","Protected environment có deployment approvals","Khoá `artifacts:` với `expire_in`","Khoá `image:` trỏ tới image đã ký"],
-        answer: 1,
-        explain: "Protected environment giới hạn ai được deploy, deployment approvals buộc đủ số người duyệt (gói Premium/Ultimate). Trên gói Free, cách thường dùng là job `when: manual` kết hợp protected branch và protected variable. cache, artifacts, image không liên quan tới cổng duyệt."
+        explain: "Protected environment và approvals cần gói Premium trở lên. Trên Free, người không có quyền merge hoặc push vào nhánh protected thì không chạy được job tay ở nhánh đó, và biến Protected không xuất hiện ở nhánh khác."
       }
     ]
   },
@@ -2066,7 +2230,7 @@ deploy_production:
       {
         h: "Vì sao vẫn cần biết Jenkins",
         p: [
-          "Jenkins là máy chủ CI mã nguồn mở lâu đời, cực kỳ linh hoạt nhờ hệ sinh thái plugin. Ở Việt Nam, rất nhiều ngân hàng, công ty viễn thông, công ty outsource vẫn dùng Jenkins vì chạy được hoàn toàn trong mạng nội bộ và tích hợp với các hệ thống cũ. Khi đi làm, khả năng cao bạn sẽ gặp một Jenkinsfile.",
+          "Jenkins là máy chủ CI mã nguồn mở lâu đời, cực kỳ linh hoạt nhờ hệ sinh thái plugin. Ở Việt Nam, rất nhiều ngân hàng, công ty viễn thông, công ty outsource vẫn dùng Jenkins vì chạy được hoàn toàn trong mạng nội bộ và tích hợp với các hệ thống cũ. Khi đi làm, khả năng cao bạn sẽ gặp một Jenkinsfile. Bài này đủ để đọc và sửa một Jenkinsfile; phần Jenkins thực chiến ở cuối chương dạy cài, vận hành và gỡ lỗi.",
           "Jenkins có hai cú pháp pipeline: Scripted (Groovy tự do) và Declarative (cấu trúc cố định, dễ đọc). Hãy dùng Declarative cho pipeline mới."
         ],
         list: [
@@ -2163,29 +2327,44 @@ def call(Map cfg = [:]) {
     ],
     quiz: [
       {
-        q: "Với `REG = credentials('registry')` loại username/password, biến nào chứa mật khẩu?",
-        options: ["REG_PASS", "REG_PSW", "REG_SECRET", "PASSWORD"],
-        answer: 1,
-        explain: "Jenkins tạo `REG_USR` và `REG_PSW` cho credential username/password. Các tên khác không tồn tại."
+        q: "`Jenkinsfile` có `sh \"docker login -u ci -p ${REG_PSW}\"`. Vấn đề và cách sửa?",
+        options: ["Biến phải viết là `$REG_PSW` không ngoặc, vì Groovy không hiểu `${}`","Lệnh phải chạy trên controller, vì agent không đọc được credential","Groovy chèn mật khẩu vào lệnh; dùng nháy đơn và `--password-stdin`","Phải đổi sang `credentials('registry')` thì Jenkins mới che trong log"],
+        answer: 2,
+        explain: "Nháy kép làm Groovy thay giá trị trước khi chạy, mật khẩu nằm trong dòng lệnh và danh sách tiến trình. Nháy đơn để shell tự đọc biến. Jenkins có che log nhưng dòng lệnh vẫn thấy được trên máy."
       },
       {
-        q: "Vì sao nên dùng nháy đơn trong bước `sh` có secret?",
-        options: ["Vì nháy đơn chạy nhanh hơn nháy kép","Vì Jenkins không hỗ trợ nháy kép trong sh","Để Jenkins tắt log của bước sh","Để shell đọc biến, Groovy không nội suy secret"],
+        q: "Build Jenkins làm đầy đĩa controller, giao diện treo, mọi job dừng. Cách sửa gốc rễ?",
+        options: ["Đặt số executor của controller về 0, chạy build trên agent","Thêm lịch khởi động lại controller vào mỗi đêm cho nhẹ","Chuyển mọi pipeline từ Declarative sang Scripted cho gọn","Tăng `timeout` của pipeline để build không bị cắt giữa chừng"],
+        answer: 0,
+        explain: "Controller chỉ nên điều phối. Build chạy trên đó tranh đĩa, CPU và còn đọc được cấu hình lẫn secret của Jenkins. Khởi động lại chỉ làm lỗi quay lại chậm hơn."
+      },
+      {
+        q: "Sáng thứ Hai, 40 pipeline cùng đỏ dù không repo nào đổi code. Tất cả dùng `@Library('devpath-shared') _`. Phòng lần sau thế nào?",
+        options: ["Chép library vào từng repo để không repo nào phụ thuộc nhau","Tắt webhook để pipeline chỉ chạy khi có người bấm tay","Thêm `retry(3)` vào mọi stage có gọi tới shared library","Ghim phiên bản: `@Library('devpath-shared@v1.4.0') _`"],
         answer: 3,
-        explain: "Nháy kép là GString, Groovy thay giá trị vào trước khi chạy, làm secret xuất hiện trong lệnh. Jenkins vẫn hỗ trợ nháy kép."
-      },
-      {
-        q: "Nơi nên chạy build trong kiến trúc Jenkins?",
-        options: ["Trên controller, cạnh cấu hình Jenkins","Trên agent, lý tưởng là agent tạm thời","Trên máy cá nhân của developer","Trên chính database server production"],
-        answer: 1,
-        explain: "Controller chỉ điều phối; chạy build trên controller vừa chậm vừa cho phép build truy cập cấu hình và secret của Jenkins."
+        explain: "Không ghim thì mọi pipeline lấy nhánh mặc định của library, một commit hỏng làm đỏ tất cả. Ghim tag thì từng repo nâng khi đã thử. Chép code ra 40 nơi thì phải vá 40 lần."
       }
     ]
   },
   "p08.m2.t2": {
     sections: [
       {
-        h: "Mọi công cụ CI đều nói cùng một ngôn ngữ",
+        h: "Năm phút đọc một pipeline lạ",
+        p: [
+          "Bạn vào dự án mới, repo có một file cấu hình của công cụ chưa dùng bao giờ, và câu hỏi đầu tiên của trưởng nhóm là \"merge xong thì bao lâu lên production, ai bấm nút?\". Bạn không cần học hết công cụ đó. Hãy trả lời lần lượt sáu câu, mỗi câu tìm một chỗ trong file.",
+          "Ghi câu trả lời thành sáu dòng kèm số dòng của file. Chỗ nào không trả lời được thì hỏi đúng chỗ đó, thay vì hỏi \"pipeline này chạy sao\"."
+        ],
+        list: [
+          "Khi nào chạy? Tìm trigger và bộ lọc nhánh. Không thấy trong file thì nó nằm ở giao diện của công cụ.",
+          "Chạy ở đâu? Runner của nhà cung cấp hay máy của công ty. Máy của công ty thì hỏi tiếp: giữ secret gì, dọn dẹp thế nào.",
+          "Thứ tự ra sao? Tìm `needs`, `requires`, `wait`, `stage`. Vẽ mũi tên ra giấy, xem job nào đỏ thì chặn được deploy.",
+          "Cái gì được tạo ra và đẩy đi đâu? Tìm `push`, `publish`, `upload`. Có build lại lần nữa lúc deploy không?",
+          "Ai cho phép lên production? Tìm cổng duyệt. Không có nghĩa là merge xong tự lên.",
+          "Hỏng thì quay lại bằng gì? Tìm lệnh rollback. Thường là không có, và đó là điều đáng nói ngay tuần đầu."
+        ]
+      },
+      {
+        h: "Cùng khái niệm, khác tên gọi",
         p: [
           "Khi đã hiểu GitHub Actions, bạn đọc được hầu hết công cụ CI khác vì khái niệm giống nhau: pipeline gồm các job, job chạy trên agent hoặc executor, có cache, artifact, biến bí mật, cổng duyệt tay và điều kiện theo nhánh. Chỉ tên gọi và cú pháp khác."
         ],
@@ -2198,7 +2377,7 @@ def call(Map cfg = [:]) {
       {
         h: "Ví dụ CircleCI",
         p: [
-          "Workflow dưới đây chạy test, dừng ở bước `hold` chờ duyệt, rồi deploy, chỉ trên nhánh main."
+          "Thử áp sáu câu hỏi vào file dưới đây trước khi đọc tiếp. Trả lời: test chạy ở mọi nhánh; máy của CircleCI; `test` rồi `hold` rồi `deploy`; không tạo image nào, deploy chạy thẳng script từ code; người bấm `hold`; không có rollback. Job `deploy` không có bộ lọc nhánh riêng, nhưng nó cần `hold`, mà `hold` chỉ có trên main, nên nhánh khác không deploy được."
         ],
         code: {
           lang: "yaml",
@@ -2299,22 +2478,22 @@ workflows:
     ],
     quiz: [
       {
-        q: "Trong CircleCI, cổng duyệt tay được tạo bằng gì?",
-        options: ["Step `wait` giữa các job","Khoá `when: manual` trên job","Job `type: approval` trong workflow","Step `input` trong stage"],
-        answer: 2,
-        explain: "CircleCI dùng job `type: approval`. `wait` là của Buildkite, `when: manual` của GitLab, `input` của Jenkins."
-      },
-      {
-        q: "Đặc điểm kiến trúc nổi bật của Buildkite là gì?",
-        options: ["Chỉ tự host toàn bộ, không có bản SaaS","Điều phối SaaS, agent chạy trên hạ tầng của bạn","Chạy toàn bộ build trên hạ tầng của Buildkite","Chỉ cấu hình được qua giao diện web"],
-        answer: 1,
-        explain: "Buildkite tách control plane SaaS khỏi agent do bạn vận hành. Pipeline được khai báo bằng YAML trong repo."
-      },
-      {
-        q: "Cách nào giúp pipeline dễ chuyển giữa các công cụ CI?",
-        options: ["Đặt logic vào script, YAML chỉ gọi script","Viết toàn bộ logic trong YAML của công cụ","Dùng càng nhiều plugin của công cụ càng tốt","Gộp mọi bước vào một job duy nhất"],
+        q: "File CircleCI: `deploy` có `requires: [test]`, không có `type: approval` và không có `filters`. Điều gì xảy ra khi push nhánh `feat/x`?",
+        options: ["Test xanh thì nhánh `feat/x` được deploy luôn","Không có gì, vì CircleCI chỉ deploy từ `main`","Pipeline dừng chờ người có quyền bấm duyệt","CircleCI báo lỗi cấu hình vì thiếu bộ lọc nhánh"],
         answer: 0,
-        explain: "Script chạy được ở mọi công cụ, YAML chỉ là lớp mỏng điều phối. Nhồi logic vào YAML hay phụ thuộc nhiều plugin làm việc chuyển đổi khó hơn."
+        explain: "Không có bộ lọc thì job chạy ở mọi nhánh; không có job duyệt thì không ai chặn. Đây là loại thiếu sót chỉ thấy khi đọc theo câu hỏi \"khi nào\" và \"ai cho phép\"."
+      },
+      {
+        q: "Buildkite có hai step `lint`, `test` rồi tới `deploy`, không có `wait` ở giữa. Đọc ra điều gì?",
+        options: ["Buildkite chạy lần lượt từ trên xuống nên deploy vẫn chờ","`deploy` có thể chạy song song với test, không chờ kết quả","`deploy` không bao giờ chạy vì thiếu khai báo phụ thuộc","`lint` và `test` sẽ bị bỏ qua khi `deploy` bắt đầu chạy"],
+        answer: 1,
+        explain: "Step trong Buildkite chạy song song nếu có đủ agent; `wait` hoặc `depends_on` mới tạo thứ tự. Quen với danh sách step tuần tự của GitHub Actions rất dễ đọc nhầm chỗ này."
+      },
+      {
+        q: "Công ty chuyển từ Jenkins sang GitLab CI, 60 repo. Repo nào chuyển nhanh nhất?",
+        options: ["Repo có Jenkinsfile dài, mọi bước viết bằng Groovy","Repo dùng nhiều plugin Jenkins để build và deploy","Repo gói bước deploy trong shared library của Jenkins","Repo có Jenkinsfile chỉ gọi `./scripts/*.sh`"],
+        answer: 3,
+        explain: "Script chạy được ở mọi công cụ, chỉ phải viết lại lớp YAML mỏng. Shared library giúp tái sử dụng trong Jenkins nhưng không mang sang nơi khác được."
       }
     ]
   },
@@ -2334,15 +2513,18 @@ workflows:
       {
         h: "Tag bất biến và quét khi push",
         p: [
-          "Với ECR, bạn nên bật tag immutable để không ai ghi đè được một tag đã có, và bật quét lỗ hổng khi push. Tag theo SHA kết hợp tag immutable đảm bảo image `task-api:a1b2c3d` luôn là đúng một nội dung."
+          "Với ECR, bạn nên bật tag immutable để không ai ghi đè được một tag đã có, và bật quét lỗ hổng khi push. Quét khai báo ở cấp registry (áp cho mọi repo khớp bộ lọc); tuỳ chọn `--image-scanning-configuration` trên từng repo mà nhiều bài viết cũ dùng đã bị AWS ngừng khuyến nghị. Tag theo SHA kết hợp tag immutable đảm bảo image `task-api:a1b2c3d` luôn là đúng một nội dung."
         ],
         code: {
           lang: "bash",
           file: "terminal",
           src: `aws ecr create-repository \\
   --repository-name task-api \\
-  --image-tag-mutability IMMUTABLE \\
-  --image-scanning-configuration scanOnPush=true
+  --image-tag-mutability IMMUTABLE
+
+aws ecr put-registry-scanning-configuration \\
+  --scan-type BASIC \\
+  --rules '[{"scanFrequency":"SCAN_ON_PUSH","repositoryFilters":[{"filter":"*","filterType":"WILDCARD"}]}]'
 
 aws ecr put-lifecycle-policy \\
   --repository-name task-api \\
@@ -2352,7 +2534,7 @@ aws ecr put-lifecycle-policy \\
       {
         h: "Chính sách giữ lại (retention)",
         p: [
-          "Mỗi commit tạo một image, sau vài tháng registry có hàng nghìn image và hóa đơn lưu trữ tăng. Lifecycle policy tự xoá image cũ. Hãy giữ đủ để rollback: ví dụ xoá image không tag sau 14 ngày và chỉ giữ 50 image gần nhất. Image đang chạy trên production tuyệt đối không được bị xoá, nên số lượng giữ lại phải lớn hơn khoảng rollback bạn cần."
+          "Mỗi commit tạo một image, sau vài tháng registry có hàng nghìn image và hóa đơn lưu trữ tăng. Lifecycle policy tự xoá image cũ. Hãy giữ đủ để rollback: ví dụ xoá image không tag sau 14 ngày và chỉ giữ 50 image gần nhất. ECR không biết image nào đang chạy: luật chỉ đếm số và ngày. Đội merge 20 lần một ngày mà deploy production mỗi tuần một lần thì 50 image chỉ đủ hai ngày rưỡi, image production bị xoá, và lần ECS thay task tiếp theo sẽ báo `CannotPullContainerError`. Cách chắc hơn: gắn thêm tag `prod-<sha>` khi deploy và viết một luật giữ riêng cho tiền tố đó."
         ],
         code: {
           lang: "json",
@@ -2410,28 +2592,28 @@ aws ecr put-lifecycle-policy \\
       "Chỉ CI có quyền push; người và cluster chỉ pull."
     ],
     pitfalls: [
-      "Lifecycle policy quá gắt xoá mất image đang chạy hoặc image cần để rollback.",
+      "Lifecycle policy quá gắt xoá mất image đang chạy: service vẫn sống cho tới khi một task bị thay, lúc đó task mới không kéo được image.",
       "Để tag mutable, ai đó push đè `v1.2.0` và production chạy nội dung khác mà không ai biết.",
       "Cho developer quyền push trực tiếp lên registry production, bỏ qua pipeline."
     ],
     quiz: [
       {
-        q: "Tính năng nào của ECR ngăn ghi đè một tag đã tồn tại?",
-        options: ["scanOnPush", "Image tag mutability IMMUTABLE", "Lifecycle policy", "Replication"],
+        q: "Production chạy `task-api:v1.2.0`. Sau khi autoscaling thêm máy, máy mới trả kết quả khác máy cũ dù cùng tag. Nguyên nhân?",
+        options: ["Máy mới thuộc availability zone khác nên cấu hình khác","Ai đó đã push đè tag `v1.2.0` bằng một image khác","Lifecycle policy đã nén image nên thiếu một số layer","Load balancer giữ phiên cũ nên trả về dữ liệu cũ"],
         answer: 1,
-        explain: "IMMUTABLE khiến push trùng tag bị từ chối. scanOnPush quét lỗ hổng, lifecycle xoá image cũ, replication sao chép sang region khác."
+        explain: "Tag mutable trỏ được sang nội dung khác, máy mới kéo bản mới còn máy cũ giữ bản cũ. Bật IMMUTABLE để lần push đè bị từ chối."
       },
       {
-        q: "Khi thiết kế lifecycle policy, ràng buộc quan trọng nhất là gì?",
-        options: ["Xoá càng nhiều image càng tốt","Giữ đủ image để rollback, không xoá bản đang chạy","Chỉ giữ lại một image mới nhất","Không bao giờ xoá image nào"],
-        answer: 1,
-        explain: "Mục tiêu là tiết kiệm mà vẫn rollback được. Chỉ giữ image mới nhất làm mất khả năng rollback; không xoá thì chi phí tăng mãi."
+        q: "Luật ECR giữ 50 image gần nhất. Đội merge 25 lần mỗi ngày, deploy production mỗi thứ Hai. Rủi ro?",
+        options: ["Không có, vì ECR không bao giờ xoá image đang được dùng","Hoá đơn tăng vì 50 image là quá nhiều cho một dịch vụ","Push bị từ chối khi registry đã có đủ 50 image trong ngày","Image production bị xoá sau khoảng hai ngày, thêm task là lỗi"],
+        answer: 3,
+        explain: "ECR chỉ đếm, không biết image nào đang chạy. 50 / 25 = 2 ngày. Giữ riêng các tag đã lên production bằng một luật theo tiền tố."
       },
       {
-        q: "Lợi ích của Nexus/Artifactory khi làm proxy cho npmjs?",
-        options: ["Tự sinh code từ package","Thay thế Git làm nơi lưu mã","Cache package và kiểm soát nguồn package","Tăng số CPU cho runner"],
-        answer: 2,
-        explain: "Proxy lưu bản sao package, giảm phụ thuộc internet và cho phép chặn package không được phép. Nó không thay Git hay tăng tài nguyên runner."
+        q: "Sáng nay npmjs lỗi 30 phút, mọi build của công ty đỏ ở `npm ci`. Thứ gì giúp lần sau build vẫn chạy?",
+        options: ["Nexus hoặc Artifactory làm proxy, giữ bản sao package","Chuyển từ `npm ci` sang `npm install` để tự tìm bản khác","Tăng số runner để build lại nhanh khi npmjs hoạt động","Bật `scanOnPush` để biết package nào đang bị lỗi"],
+        answer: 0,
+        explain: "Proxy giữ bản sao những package từng tải nên build không cần npmjs còn sống. `npm install` vẫn phải gọi npmjs, lại còn đổi phiên bản ngoài lockfile."
       }
     ]
   },

@@ -847,7 +847,8 @@ export class ReadinessService implements OnModuleDestroy {
       {
         h: "Thứ tự middleware quyết định hành vi",
         p: [
-          "Vì chạy tuần tự, thứ tự là tất cả. Middleware parse body phải đứng trước route cần `req.body`. Middleware gán request-id nên đứng đầu để mọi log sau có id. Middleware xác thực đặt trước các route cần bảo vệ nhưng sau route công khai như `/health`."
+          "Vì chạy tuần tự, thứ tự là tất cả. Middleware parse body phải đứng trước route cần `req.body`. Middleware gán request-id nên đứng đầu để mọi log sau có id. Middleware xác thực đặt trước các route cần bảo vệ nhưng sau route công khai như `/health/live`.",
+          "Tự chạy thử trong một thư mục riêng, đừng trộn vào dự án Nest. Node 24 chạy thẳng file `.ts` nên không cần bước biên dịch."
         ],
         code: {
           lang: "typescript",
@@ -856,6 +857,7 @@ export class ReadinessService implements OnModuleDestroy {
 import { randomUUID } from 'node:crypto';
 
 const app = express();
+const projects = new Map([['1', { id: '1', name: 'Website mới' }]]); // tạm thay cho database
 
 // 1. Gán request-id sớm nhất
 app.use((req, res, next) => {
@@ -868,24 +870,52 @@ app.use((req, res, next) => {
 app.use(express.json({ limit: '1mb' }));
 
 // 3. Route công khai
-app.get('/health', (_req, res) => { res.json({ status: 'ok' }); });
+app.get('/health/live', (_req, res) => { res.json({ status: 'ok' }); });
 
 // 4. Route nghiệp vụ: Express 5 tự chuyển Promise bị reject sang error middleware
 app.get('/v1/projects/:id', async (req, res) => {
-  const project = await findProject(req.params.id); // ném lỗi nếu DB lỗi
-  if (!project) { res.status(404).json({ title: 'Not Found' }); return; }
+  if (req.params.id === 'boom') throw new Error('DB mất kết nối'); // để thử nhánh lỗi
+  const project = projects.get(req.params.id);
+  if (!project) { res.status(404).json({ title: 'Not Found', status: 404 }); return; }
   res.json(project);
 });
-
-// 5. Error middleware: 4 tham số, đặt cuối cùng
-app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
-  console.error({ requestId: res.locals.requestId, err });
-  res.status(500).json({ title: 'Internal Server Error' });
+app.post('/v1/projects', (req, res) => {
+  const id = randomUUID();
+  projects.set(id, { id, name: String(req.body.name) });
+  res.status(201).location(\`/v1/projects/\${id}\`).json(projects.get(id));
 });
 
-app.listen(3000);
+// 5. Không route nào khớp
+app.use((_req, res) => { res.status(404).json({ title: 'Not Found', status: 404 }); });
 
-declare function findProject(id: string): Promise<unknown>;`
+// 6. Error middleware: đúng 4 tham số, đặt cuối cùng
+app.use((err: Error & { status?: number }, _req: Request, res: Response, _next: NextFunction) => {
+  const status = err.status ?? 500; // express.json gắn sẵn status 400 cho JSON hỏng
+  if (status >= 500) console.error({ requestId: res.locals.requestId, err });
+  res.status(status).json({ title: status >= 500 ? 'Internal Server Error' : err.message, status });
+});
+
+app.listen(3000, () => console.log('http://localhost:3000'));`
+        }
+      },
+      {
+        h: "Chạy và nhìn từng nhánh",
+        p: [
+          "Mỗi lệnh dưới đi qua một nhánh khác nhau của chuỗi middleware. Để ý mọi response đều có `x-request-id`, kể cả response lỗi, vì middleware đó đứng đầu."
+        ],
+        code: {
+          lang: "bash",
+          file: "terminal",
+          src: `mkdir express-demo && cd express-demo
+npm init -y && npm pkg set type=module
+npm i express@5 && npm i -D @types/express@5 typescript@6
+# chép file trên vào src/server.ts rồi:
+node src/server.ts
+
+curl -i localhost:3000/v1/projects/1      # 200, có project
+curl -i localhost:3000/v1/projects/9      # 404
+curl -i localhost:3000/v1/projects/boom   # 500, chi tiết chỉ nằm ở terminal của server
+curl -i -X POST localhost:3000/v1/projects -H 'content-type: application/json' -d '{"name":'   # 400`
         }
       },
       {
@@ -910,21 +940,22 @@ declare function findProject(id: string): Promise<unknown>;`
       "NestJS chạy trên Express (mặc định) nên các khái niệm này vẫn áp dụng."
     ],
     pitfalls: [
-      "Quên gọi `next()` hoặc không trả response: request treo tới khi client timeout.",
-      "Error middleware chỉ có 3 tham số: Express coi nó là middleware thường và không gọi khi có lỗi.",
-      "Gửi response hai lần (`res.json` rồi lại `next()` tới handler khác gửi tiếp): lỗi `Cannot set headers after they are sent`."
+      "Quên gọi `next()` mà cũng không trả response: request treo tới khi client timeout, log server không có gì.",
+      "Error middleware viết 3 tham số vì \"không dùng tới `next`\": Express coi nó là middleware thường. Triệu chứng: client nhận trang HTML lỗi mặc định của Express thay vì JSON của bạn.",
+      "Đã trả response rồi vẫn chạy tiếp vì quên `return`: lỗi `Cannot set headers after they are sent to the client`.",
+      "Error middleware trả 500 cho mọi lỗi: client gửi JSON hỏng cũng thành 500 và làm nhiễu cảnh báo. Đọc `err.status` mà `express.json()` đã gắn."
     ],
     quiz: [
       {
-        q: "Express nhận biết error middleware dựa vào đâu?",
+        q: "Bạn viết `app.use((err, req, res) => res.status(500).json({...}))` ở cuối file, nhưng khi có lỗi client vẫn nhận trang HTML của Express. Vì sao?",
         options: [
-          "Tên hàm có chứa chữ error",
-          "Hàm khai báo đúng 4 tham số",
-          "Hàm được đăng ký bằng app.error()",
-          "Hàm được đặt sau mọi route"
+          "Phải đăng ký bằng app.error() thay cho app.use()",
+          "Hàm chỉ có 3 tham số nên bị coi là middleware thường",
+          "Middleware lỗi phải được đặt trước các route",
+          "Express 5 chỉ nhận error middleware là hàm async"
         ],
         answer: 1,
-        explain: "Express kiểm tra số tham số của hàm (function.length). Đúng 4 tham số là error middleware."
+        explain: "Express đếm số tham số khai báo: đúng 4 mới là error middleware. Vì vậy phải viết `_next` dù không dùng. Vị trí cuối file là đúng, đặt trước route mới là sai."
       },
       {
         q: "Trong Express 5, handler async ném lỗi thì điều gì xảy ra?",
@@ -938,15 +969,15 @@ declare function findProject(id: string): Promise<unknown>;`
         explain: "Express 5 bắt Promise bị reject và gọi next(err). Express 4 thì không."
       },
       {
-        q: "Vì sao middleware `express.json()` phải đứng trước route POST?",
+        q: "`req.body` là `undefined` trong `POST /v1/projects` dù client gửi đúng JSON và đúng Content-Type. File khai báo route trước, rồi mới `app.use(express.json())`. Giải thích?",
         options: [
-          "Vì body parser đặt sau sẽ parse lại body hai lần",
-          "Vì middleware chạy theo thứ tự đăng ký, route cần req.body đã parse",
-          "Vì Express báo lỗi khởi động nếu route đứng trước",
-          "Vì express.json() còn bật CORS cho các route phía sau"
+          "Express 5 bỏ req.body, phải tự đọc stream của request",
+          "Middleware chạy theo thứ tự đăng ký, body chưa kịp parse",
+          "express.json() chỉ parse khi route khai báo là async",
+          "Route POST phải nằm trong Router riêng mới có body"
         ],
         answer: 1,
-        explain: "Route đăng ký trước body parser sẽ nhận req.body là undefined."
+        explain: "Request gặp route trước và kết thúc ở đó, chưa hề đi qua `express.json()`. Đưa body parser lên trên các route."
       }
     ]
   },
@@ -960,7 +991,8 @@ declare function findProject(id: string): Promise<unknown>;`
         h: "Module, Controller, Provider",
         p: [
           "NestJS tổ chức ứng dụng bằng ba khối. Module gom nhóm theo tính năng (UsersModule, OrdersModule) và khai báo cái gì được export cho module khác. Controller nhận HTTP request và trả response. Provider là mọi class có `@Injectable()` như service, repository, client, được Nest khởi tạo và tiêm vào nơi cần.",
-          "Dependency Injection (DI) container của Nest đọc kiểu tham số constructor (nhờ metadata TypeScript), tự tạo instance và truyền vào. Bạn không `new UsersService(new UsersRepository(...))` thủ công, và khi test có thể thay provider bằng bản giả."
+          "Dependency Injection (DI) container của Nest đọc kiểu tham số constructor (nhờ metadata TypeScript), tự tạo instance và truyền vào. Bạn không `new UsersService(new UsersRepository(...))` thủ công, và khi test có thể thay provider bằng bản giả.",
+          "Đặt file này vào dự án tạo ở bài \"Dựng dự án NestJS từ thư mục trống\", thêm `UsersModule` vào `imports` của `AppModule`, rồi gọi `curl localhost:3000/users/7f3a1c52-5a7a-4a63-9f7e-0d0f0b7e4c11`. Bạn nhận được JSON của An. Đổi id thành `abc` thì nhận 400: `ParseUUIDPipe` chặn trước khi tới hàm của bạn."
         ],
         code: {
           lang: "typescript",
@@ -1012,21 +1044,31 @@ export class UsersModule {}`
           lang: "typescript",
           file: "src/common/timing.interceptor.ts",
           src: `import { CallHandler, ExecutionContext, Injectable, Logger, NestInterceptor } from '@nestjs/common';
-import { Observable, tap } from 'rxjs';
+import type { Request } from 'express';
+import { finalize, type Observable } from 'rxjs';
 
 @Injectable()
 export class TimingInterceptor implements NestInterceptor {
   private readonly logger = new Logger('HTTP');
 
   intercept(ctx: ExecutionContext, next: CallHandler): Observable<unknown> {
-    const req = ctx.switchToHttp().getRequest();
-    const start = performance.now();
+    const req = ctx.switchToHttp().getRequest<Request>();
+    const start = performance.now(); // phần trước handler
     return next.handle().pipe(
-      tap(() => this.logger.log(req.method + ' ' + req.url + ' ' + Math.round(performance.now() - start) + 'ms')),
+      // finalize chạy cả khi handler ném lỗi; tap() thì chỉ chạy khi thành công
+      finalize(() => this.logger.log(\`\${req.method} \${req.url} \${Math.round(performance.now() - start)}ms\`)),
     );
   }
 }`
         }
+      },
+      {
+        h: "RxJS vừa đủ để đọc interceptor",
+        p: [
+          "`next.handle()` trả về một Observable của thư viện RxJS. Hãy hình dung nó như một Promise có thể trả nhiều giá trị: chưa ai theo dõi (subscribe) thì chưa chạy, và Nest là bên theo dõi giúp bạn.",
+          "`.pipe(...)` gắn thêm các bước xử lý lên luồng đó. Ba bước đủ dùng ở chương này: `map(fn)` đổi giá trị, `tap(fn)` làm một việc phụ khi có giá trị, `finalize(fn)` chạy khi luồng kết thúc, dù thành công hay lỗi. Muốn đo mọi request thì phải dùng `finalize`: với `tap`, request lỗi không để lại dòng log nào, đúng lúc bạn cần nó nhất.",
+          "Còn một điểm mù: request bị Guard từ chối thì chưa tới interceptor. Muốn đếm cả những request đó, đo ở middleware bằng sự kiện `res.on(\"finish\")`, hoặc dùng thư viện log ở bài Structured logging."
+        ]
       },
       {
         h: "Chọn đúng công cụ",
@@ -1042,43 +1084,44 @@ export class TimingInterceptor implements NestInterceptor {
       "Guard cho phân quyền, Pipe cho validate, Interceptor cho cross-cutting, Filter cho lỗi."
     ],
     pitfalls: [
-      "Quên thêm provider vào `exports` rồi gặp lỗi \"Nest can't resolve dependencies\" ở module khác.",
-      "Dùng REQUEST scope chỉ để lấy user hiện tại: làm mọi provider phụ thuộc bị tạo lại mỗi request. Truyền user qua tham số hoặc dùng AsyncLocalStorage.",
-      "Viết logic phân quyền trong Interceptor: Guard chạy trước và dành riêng cho việc này."
+      "Quên thêm provider vào `exports`: khởi động là chết với `Nest can't resolve dependencies of the ReportsController (?)`. Dấu `?` chỉ đúng tham số bị thiếu.",
+      "Inject một interface bằng `constructor(repo: TaskRepository)`: interface không tồn tại lúc chạy nên Nest không biết đưa gì vào. Dùng token với `@Inject(TASK_REPOSITORY)`.",
+      "Dùng REQUEST scope chỉ để lấy user hiện tại: mọi provider phụ thuộc bị tạo lại ở mỗi request, độ trễ tăng dần theo tải. Truyền user qua tham số hoặc dùng AsyncLocalStorage.",
+      "Viết phân quyền trong Interceptor: Guard mới là chỗ dành cho việc này và chạy trước khi tốn công validate."
     ],
     quiz: [
       {
-        q: "Trong NestJS, thành phần nào chạy trước: Guard hay Pipe?",
+        q: "Người chưa đăng nhập gửi `POST /v1/projects/abc/tasks` với body sai. Route có Guard xác thực và Pipe kiểm tra dữ liệu. Client nhận mã nào?",
         options: [
-          "Pipe",
-          "Guard",
-          "Chạy song song",
-          "Tuỳ thứ tự khai báo"
+          "400, vì dữ liệu được kiểm tra trước để chặn sớm",
+          "401, vì Guard chạy trước mọi Pipe của route đó",
+          "400 hoặc 401, tuỳ thứ tự viết decorator trong file",
+          "404, vì abc không phải là id của project nào cả"
         ],
         answer: 1,
-        explain: "Guard chạy trước Interceptor và Pipe, để request không được phép bị chặn sớm trước khi tốn công validate."
+        explain: "Thứ tự là Guard, Interceptor, rồi mới tới Pipe. Thứ tự này cố định, không phụ thuộc cách viết decorator. Nhờ vậy người lạ không dò được luật validate của bạn."
       },
       {
-        q: "Scope mặc định của provider là gì?",
+        q: "Bạn lưu `this.currentUser = user` trong `TasksService` ở mỗi request rồi đọc lại ở hàm khác. Hai người dùng gọi cùng lúc thì sao?",
         options: [
-          "REQUEST",
-          "TRANSIENT",
-          "Singleton (DEFAULT)",
-          "Mỗi module một instance"
+          "Mỗi request có một service riêng nên không ảnh hưởng",
+          "Nest khoá service lại, request thứ hai phải chờ xong",
+          "Request này có thể đọc nhầm user của request kia",
+          "Nest báo lỗi vì service không được phép giữ trạng thái"
         ],
         answer: 2,
-        explain: "Mặc định một instance dùng chung toàn ứng dụng."
+        explain: "Provider mặc định là singleton: một instance cho cả ứng dụng, và không có khoá nào. Sau một `await`, giá trị có thể đã bị request khác ghi đè. Truyền user qua tham số."
       },
       {
-        q: "Bạn cần đo thời gian xử lý mọi request và log lại. Nên dùng gì?",
+        q: "Bạn cần log thời gian xử lý của mọi request tới được handler, kể cả request bị handler ném lỗi. Chọn cách nào?",
         options: [
-          "Guard",
-          "Pipe",
-          "Interceptor",
-          "Exception Filter"
+          "Guard, vì nó chạy trước khi handler bắt đầu",
+          "Interceptor dùng tap(), ghi log khi có kết quả",
+          "Interceptor dùng finalize(), ghi log lúc kết thúc",
+          "Exception Filter, vì nó thấy mọi response đi ra"
         ],
         answer: 2,
-        explain: "Interceptor bọc quanh handler nên thấy được cả lúc bắt đầu và lúc kết thúc."
+        explain: "`finalize` chạy khi luồng kết thúc theo cả hai hướng. `tap(fn)` chỉ chạy khi có giá trị nên bỏ sót request lỗi, còn Filter thì ngược lại, chỉ thấy request lỗi."
       }
     ]
   },
@@ -1094,42 +1137,186 @@ export class TimingInterceptor implements NestInterceptor {
         ],
         list: [
           "Controller (lớp HTTP): nhận request, validate input qua DTO, gọi service, trả response. Không chứa quy tắc nghiệp vụ.",
-          "Service (lớp nghiệp vụ): quy tắc của domain, ví dụ \"không được đặt quá 5 task ưu tiên cao\", điều phối transaction.",
+          "Service (lớp nghiệp vụ): quy tắc của domain, ví dụ \"mỗi project chỉ được có tối đa 5 task đang làm\", điều phối transaction.",
           "Repository (lớp dữ liệu): đọc/ghi database, giấu chi tiết ORM hay SQL."
         ]
       },
       {
         h: "Nghiệp vụ không phụ thuộc framework",
         p: [
-          "Service không nên biết về `Request`, `Response` hay `HttpException`. Nó ném lỗi domain như `ProjectLimitExceededError`; lớp HTTP mới quyết định lỗi đó thành status 409 hay 422. Nhờ vậy cùng service dùng được cho REST controller, GraphQL resolver, worker BullMQ hay CLI script.",
-          "Service phụ thuộc vào một interface repository chứ không phụ thuộc trực tiếp Prisma. Khi test unit, bạn truyền repository giả trong bộ nhớ, không cần database."
+          "Service không nên biết về `Request`, `Response` hay `HttpException`. Nó ném lỗi domain như `WipLimitExceededError`; lớp HTTP mới quyết định lỗi đó thành status 409 hay 422. Nhờ vậy cùng service dùng được cho REST controller, GraphQL resolver, worker xử lý hàng đợi hay script dòng lệnh.",
+          "Service phụ thuộc vào một interface repository chứ không gọi thẳng thư viện database. Chương này ta dùng một repository giữ dữ liệu trong bộ nhớ. Sang chương Cơ sở dữ liệu, bạn viết một bản PostgreSQL cùng interface và chỉ sửa một dòng trong module. Dưới đây là kiểu dữ liệu và interface, khớp với bảng `tasks` sẽ tạo sau này."
+        ],
+        code: {
+          lang: "typescript",
+          file: "src/tasks/task.ts",
+          src: `export type TaskStatus = 'todo' | 'doing' | 'done';
+
+export interface Task {
+  id: string;
+  projectId: string;
+  title: string;
+  status: TaskStatus;
+  assigneeId: string | null;
+  dueAt: string | null; // ISO 8601
+  version: number; // tăng 1 sau mỗi lần sửa
+  createdAt: string;
+}
+
+export type NewTask = Pick<Task, 'projectId' | 'title' | 'assigneeId' | 'dueAt'>;
+export type TaskChanges = Partial<Pick<Task, 'title' | 'status' | 'assigneeId' | 'dueAt'>>;
+export interface TaskFilter {
+  status?: TaskStatus;
+  limit: number;
+  after?: { createdAt: string; id: string }; // lấy các dòng đứng sau vị trí này
+}
+
+export interface TaskRepository {
+  findById(id: string): Promise<Task | null>;
+  list(projectId: string, filter: TaskFilter): Promise<Task[]>; // mới nhất trước
+  countByStatus(projectId: string, status: TaskStatus): Promise<number>;
+  create(data: NewTask): Promise<Task>;
+  update(id: string, changes: TaskChanges): Promise<Task | null>;
+  remove(id: string): Promise<boolean>;
+}
+
+// Interface biến mất sau khi biên dịch, nên DI cần một giá trị thật để làm khoá
+export const TASK_REPOSITORY = Symbol('TASK_REPOSITORY');`
+        }
+      },
+      {
+        h: "Lỗi nghiệp vụ và service",
+        p: [
+          "Mỗi lỗi mang một `code` cố định. Service chỉ nói \"vượt giới hạn\", không biết 409 là gì.",
+          "`@Inject(TASK_REPOSITORY)` bảo Nest: đưa vào đây thứ đã đăng ký dưới token này."
         ],
         code: {
           lang: "typescript",
           file: "src/tasks/tasks.service.ts",
-          src: `import { Inject, Injectable } from '@nestjs/common';
-
-export interface Task { id: string; projectId: string; title: string; priority: 'low' | 'high'; }
-
-export interface TaskRepository {
-  countHighPriority(projectId: string): Promise<number>;
-  create(data: Omit<Task, 'id'>): Promise<Task>;
+          src: `// src/common/domain-error.ts
+// Lỗi nghiệp vụ: không biết gì về HTTP. code là định danh ổn định, client dựa vào nó.
+export class DomainError extends Error {
+  constructor(readonly code: string, message: string) {
+    super(message);
+    this.name = new.target.name;
+  }
 }
-export const TASK_REPOSITORY = Symbol('TASK_REPOSITORY');
 
-export class TooManyHighPriorityTasksError extends Error {
-  constructor(readonly projectId: string) { super('Project has too many high priority tasks'); }
+// src/tasks/tasks.errors.ts
+import { DomainError } from '../common/domain-error.js';
+
+export class TaskNotFoundError extends DomainError {
+  constructor(id: string) { super('task-not-found', \`Không có task \${id}\`); }
 }
+export class WipLimitExceededError extends DomainError {
+  constructor(limit: number) { super('wip-limit-exceeded', \`Project đã có \${limit} task đang làm\`); }
+}
+export class VersionConflictError extends DomainError {
+  constructor(current: number) { super('version-conflict', \`Task đã được người khác sửa, phiên bản hiện tại là \${current}\`); }
+}
+
+// src/tasks/tasks.service.ts
+import { Inject, Injectable } from '@nestjs/common';
+import { TASK_REPOSITORY, type NewTask, type TaskChanges, type TaskFilter, type TaskRepository } from './task.js';
+import { TaskNotFoundError, VersionConflictError, WipLimitExceededError } from './tasks.errors.js';
+
+const WIP_LIMIT = 5;
 
 @Injectable()
 export class TasksService {
   constructor(@Inject(TASK_REPOSITORY) private readonly repo: TaskRepository) {}
 
-  async create(input: Omit<Task, 'id'>): Promise<Task> {
-    if (input.priority === 'high' && (await this.repo.countHighPriority(input.projectId)) >= 5) {
-      throw new TooManyHighPriorityTasksError(input.projectId);
-    }
+  list(projectId: string, filter: TaskFilter) {
+    return this.repo.list(projectId, filter);
+  }
+
+  async get(id: string) {
+    const task = await this.repo.findById(id);
+    if (!task) throw new TaskNotFoundError(id);
+    return task;
+  }
+
+  create(input: NewTask) {
     return this.repo.create(input);
+  }
+
+  async update(id: string, changes: TaskChanges, expectedVersion?: number) {
+    const task = await this.get(id);
+    if (expectedVersion !== undefined && expectedVersion !== task.version) throw new VersionConflictError(task.version);
+    if (changes.status === 'doing' && task.status !== 'doing') {
+      const doing = await this.repo.countByStatus(task.projectId, 'doing');
+      if (doing >= WIP_LIMIT) throw new WipLimitExceededError(WIP_LIMIT);
+    }
+    const updated = await this.repo.update(id, changes);
+    if (!updated) throw new TaskNotFoundError(id);
+    return updated;
+  }
+
+  async remove(id: string) {
+    if (!(await this.repo.remove(id))) throw new TaskNotFoundError(id);
+  }
+}`
+        }
+      },
+      {
+        h: "Chỗ này còn một lỗi khi chạy đồng thời",
+        p: [
+          "Đọc lại `update`: đếm số task đang làm, rồi mới ghi. Giữa hai bước có `await`. Project đang có 4 task `doing`, ba người cùng kéo thẻ sang cột đang làm: cả ba cùng đếm ra 4, cả ba cùng ghi, và project có 7. Tên của lỗi này là race condition (kết quả phụ thuộc vào việc ai chạy trước).",
+          "Trong một process, có thể cho các lệnh của cùng một project xếp hàng. Khi có nhiều replica thì cách đó không còn đủ, phải khoá ở database; chương Cơ sở dữ liệu dạy việc này. Điều cần nhớ ngay bây giờ: thấy \"kiểm tra rồi mới ghi\" thì hỏi \"hai người làm cùng lúc thì sao\"."
+        ]
+      },
+      {
+        h: "Repository trong bộ nhớ",
+        p: [
+          "Bản này chạy thật được, dùng cho cả ứng dụng lẫn unit test. `structuredClone` trả ra bản sao, để code bên ngoài lỡ sửa object cũng không làm hỏng dữ liệu trong kho, giống như khi đọc từ database."
+        ],
+        code: {
+          lang: "typescript",
+          file: "src/tasks/in-memory-task.repository.ts",
+          src: `import { Injectable } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
+import type { NewTask, Task, TaskChanges, TaskFilter, TaskRepository, TaskStatus } from './task.js';
+
+// Dùng cho chương này và cho unit test. Chương Cơ sở dữ liệu thay bằng bản PostgreSQL cùng interface.
+@Injectable()
+export class InMemoryTaskRepository implements TaskRepository {
+  private readonly rows = new Map<string, Task>();
+
+  async findById(id: string) {
+    return structuredClone(this.rows.get(id) ?? null);
+  }
+
+  async list(projectId: string, { status, limit, after }: TaskFilter) {
+    // Khoá sắp xếp gồm createdAt rồi tới id, để hai task cùng thời điểm vẫn có thứ tự cố định
+    const key = (t: { createdAt: string; id: string }) => \`\${t.createdAt}|\${t.id}\`;
+    return [...this.rows.values()]
+      .filter((t) => t.projectId === projectId && (!status || t.status === status))
+      .filter((t) => !after || key(t) < key(after))
+      .sort((a, b) => (key(a) < key(b) ? 1 : -1))
+      .slice(0, limit)
+      .map((t) => structuredClone(t));
+  }
+
+  async countByStatus(projectId: string, status: TaskStatus) {
+    return [...this.rows.values()].filter((t) => t.projectId === projectId && t.status === status).length;
+  }
+
+  async create(data: NewTask) {
+    const task: Task = { ...data, id: randomUUID(), status: 'todo', version: 1, createdAt: new Date().toISOString() };
+    this.rows.set(task.id, task);
+    return structuredClone(task);
+  }
+
+  async update(id: string, changes: TaskChanges) {
+    const old = this.rows.get(id);
+    if (!old) return null;
+    const next: Task = { ...old, ...changes, version: old.version + 1 };
+    this.rows.set(id, next);
+    return structuredClone(next);
+  }
+
+  async remove(id: string) {
+    return this.rows.delete(id);
   }
 }`
         }
@@ -1137,24 +1324,58 @@ export class TasksService {
       {
         h: "Đăng ký implementation trong module",
         p: [
-          "Trong test, bạn chỉ cần `{ provide: TASK_REPOSITORY, useValue: fakeRepo }`."
+          "`TasksController` được viết ở bài Nguyên tắc REST. Trong lúc chờ, tạo file `tasks.controller.ts` với một class rỗng `@Controller() export class TasksController {}` để dự án biên dịch được, rồi thêm `TasksModule` vào `imports` của `AppModule`."
         ],
         code: {
           lang: "typescript",
           file: "src/tasks/tasks.module.ts",
           src: `import { Module } from '@nestjs/common';
-import { TasksController } from './tasks.controller';
-import { TasksService, TASK_REPOSITORY } from './tasks.service';
-import { PrismaTaskRepository } from './prisma-task.repository';
+import { InMemoryTaskRepository } from './in-memory-task.repository.js';
+import { TASK_REPOSITORY } from './task.js';
+import { TasksController } from './tasks.controller.js';
+import { TasksService } from './tasks.service.js';
 
 @Module({
   controllers: [TasksController],
   providers: [
     TasksService,
-    { provide: TASK_REPOSITORY, useClass: PrismaTaskRepository },
+    { provide: TASK_REPOSITORY, useClass: InMemoryTaskRepository }, // đổi kho dữ liệu chỉ sửa dòng này
   ],
+  exports: [TasksService],
 })
 export class TasksModule {}`
+        }
+      },
+      {
+        h: "Test service không cần server, không cần database",
+        p: [
+          "Đây là phần thưởng của việc phân lớp: tạo service bằng `new`, đưa repository trong bộ nhớ vào, và kiểm tra đúng luật nghiệp vụ. Chạy bằng `npm test`."
+        ],
+        code: {
+          lang: "typescript",
+          file: "src/tasks/tasks.service.spec.ts",
+          src: `import { InMemoryTaskRepository } from './in-memory-task.repository.js';
+import { TasksService } from './tasks.service.js';
+
+const P = '7f3a1c52-5a7a-4a63-9f7e-0d0f0b7e4c11';
+const input = (title: string) => ({ projectId: P, title, assigneeId: null, dueAt: null });
+
+describe('TasksService', () => {
+  let service: TasksService;
+  beforeEach(() => { service = new TasksService(new InMemoryTaskRepository()); });
+
+  it('không cho task thứ 6 chuyển sang doing', async () => {
+    const tasks = await Promise.all([1, 2, 3, 4, 5, 6].map((n) => service.create(input('task ' + n))));
+    for (const t of tasks.slice(0, 5)) await service.update(t.id, { status: 'doing' });
+    await expect(service.update(tasks[5].id, { status: 'doing' })).rejects.toMatchObject({ code: 'wip-limit-exceeded' });
+  });
+
+  it('sửa bằng phiên bản cũ thì bị từ chối', async () => {
+    const t = await service.create(input('A'));
+    await service.update(t.id, { title: 'B' }, 1);
+    await expect(service.update(t.id, { title: 'C' }, 1)).rejects.toMatchObject({ code: 'version-conflict' });
+  });
+});`
         }
       },
       {
@@ -1172,43 +1393,44 @@ export class TasksModule {}`
       "Giữ ranh giới rõ nhưng tránh abstraction thừa cho CRUD đơn giản."
     ],
     pitfalls: [
-      "Controller gọi thẳng `prisma.task.findMany()`: nghiệp vụ và truy cập dữ liệu dính vào lớp HTTP.",
-      "Service ném `NotFoundException` của Nest: không dùng lại được trong worker hay CLI một cách tự nhiên.",
-      "Repository trả về entity ORM rồi controller trả thẳng ra ngoài: lộ field nhạy cảm như passwordHash. Map sang DTO response."
+      "Controller gọi thẳng thư viện database: muốn dùng lại nghiệp vụ trong worker thì phải chép code, và hai bản lệch nhau dần.",
+      "Service ném `NotFoundException` của Nest: worker xử lý hàng đợi nhận một lỗi HTTP vô nghĩa với nó.",
+      "Repository trả nguyên dòng dữ liệu rồi controller trả thẳng ra ngoài: ngày thêm cột `password_hash` vào bảng `users` cũng là ngày API lộ nó. Chọn rõ field trả ra.",
+      "Đếm rồi mới ghi mà không khoá: test chạy tuần tự luôn xanh, chỉ hỏng khi hai người bấm cùng lúc."
     ],
     quiz: [
       {
-        q: "Quy tắc \"một project tối đa 5 task ưu tiên cao\" nên đặt ở lớp nào?",
+        q: "Luật \"một project tối đa 5 task đang làm\" phải đúng cho cả REST API lẫn worker nhập task từ file Excel. Đặt nó ở đâu?",
         options: [
-          "Controller",
-          "Service",
-          "Repository",
-          "Middleware"
+          "Controller, ngay sau bước kiểm tra body",
+          "Service, nơi cả API và worker cùng gọi vào",
+          "Repository, trong từng câu lệnh ghi dữ liệu",
+          "Middleware, chạy trước mọi route của tasks"
         ],
         answer: 1,
-        explain: "Đây là quy tắc nghiệp vụ, thuộc lớp service. Controller chỉ lo HTTP, repository chỉ lo đọc/ghi."
+        explain: "Worker không đi qua controller hay middleware nên luật đặt ở đó sẽ bị bỏ qua. Repository chỉ lo đọc ghi; trộn luật vào đó thì đổi cách lưu trữ là phải viết lại luật."
       },
       {
-        q: "Lợi ích chính của việc service phụ thuộc interface repository thay vì Prisma trực tiếp?",
+        q: "Tháng sau dự án đổi từ kho trong bộ nhớ sang PostgreSQL. Nhờ service chỉ biết interface `TaskRepository`, bạn phải sửa những gì?",
         options: [
-          "Query chạy nhanh hơn vì bỏ qua lớp ORM",
-          "Dễ thay implementation và test bằng repository giả",
-          "Bundle nhỏ hơn vì Prisma không được import",
-          "NestJS bắt buộc mọi provider phải có interface"
+          "Viết class mới và đổi một dòng useClass trong module",
+          "Viết class mới và sửa mọi hàm của TasksService",
+          "Viết class mới và sửa lại toàn bộ unit test của service",
+          "Chỉ cần đổi DATABASE_URL, không phải viết thêm gì"
         ],
-        answer: 1,
-        explain: "Dependency inversion cho phép inject bản giả khi test và đổi công nghệ lưu trữ mà không sửa nghiệp vụ."
+        answer: 0,
+        explain: "Service và unit test chỉ dựa vào interface nên giữ nguyên. Vẫn phải viết phần nói chuyện với PostgreSQL, không có biến môi trường nào làm thay việc đó."
       },
       {
-        q: "Service nên báo lỗi \"vượt giới hạn task\" thế nào?",
+        q: "Trong `TasksService`, cách nào báo \"vượt giới hạn\" để worker không dính tới HTTP mà API vẫn trả được 409?",
         options: [
-          "Ném ConflictException của NestJS",
-          "Gọi res.status(409) ngay trong service",
-          "Ném domain error riêng để lớp HTTP ánh xạ",
+          "Ném ConflictException có sẵn của NestJS",
+          "Trả về object { status: 409, error }",
+          "Ném WipLimitExceededError có code riêng",
           "Ghi console.error rồi trả về null"
         ],
         answer: 2,
-        explain: "Domain error giữ service độc lập với HTTP. Exception filter sẽ ánh xạ nó sang 409 hoặc 422."
+        explain: "Lỗi domain mang `code`, filter ở lớp HTTP đổi `code` đó thành 409. Hai cách đầu đưa kiến thức HTTP vào service, còn trả `null` thì nơi gọi rất dễ quên kiểm tra."
       }
     ]
   },
@@ -1220,126 +1442,154 @@ export class TasksModule {}`
       {
         h: "Validate tại biên hệ thống",
         p: [
-          "Mọi dữ liệu từ bên ngoài (body, query, params, header, message từ queue, webhook) đều không đáng tin. Nguyên tắc là validate một lần ở biên, ngay khi dữ liệu vào hệ thống, rồi bên trong làm việc với kiểu đã được đảm bảo. TypeScript không giúp gì ở runtime: `body: CreateTaskDto` chỉ là khai báo, client vẫn gửi được bất cứ thứ gì.",
-          "DTO (Data Transfer Object) mô tả hình dạng dữ liệu hợp lệ cho từng endpoint. Trong NestJS có hai cách phổ biến: class-validator (decorator trên class) và Zod (schema)."
+          "Mọi dữ liệu từ bên ngoài (body, query, params, header, message từ queue, webhook) đều không đáng tin. Nguyên tắc là kiểm tra một lần ở biên, ngay khi dữ liệu vào hệ thống, rồi bên trong làm việc với kiểu đã được đảm bảo. TypeScript không giúp gì ở lúc chạy: `body: CreateTaskDto` chỉ là khai báo, client vẫn gửi được bất cứ thứ gì.",
+          "DTO (Data Transfer Object) mô tả hình dạng dữ liệu hợp lệ cho từng endpoint. Khóa học viết DTO bằng Zod 4, thư viện bạn đã dùng để kiểm tra biến môi trường: một schema vừa kiểm tra lúc chạy, vừa cho ra kiểu TypeScript qua `z.infer`. Cài: `npm i zod@4`."
         ]
       },
       {
-        h: "class-validator với ValidationPipe",
+        h: "Schema cho body",
         p: [
-          "Request sai định dạng sẽ bị trả 400 kèm danh sách lỗi trước khi vào controller."
+          "`z.strictObject` từ chối field lạ. `projectId` không có trong body, vì nó nằm trên URL: có hai nguồn cho cùng một giá trị thì sớm muộn chúng sẽ khác nhau.",
+          "Khi sửa, mọi field đều tuỳ chọn, nhưng body rỗng thì vô nghĩa nên bị chặn bằng `refine`. `version` là phiên bản client đang nhìn thấy, để phát hiện hai người cùng sửa một task."
         ],
         code: {
           lang: "typescript",
           file: "src/tasks/dto/create-task.dto.ts",
-          src: `import { IsEnum, IsOptional, IsString, IsUUID, Length, IsDateString } from 'class-validator';
+          src: `import { z } from 'zod';
 
-export class CreateTaskDto {
-  @IsUUID()
-  projectId!: string;
+export const createTaskSchema = z.strictObject({
+  title: z.string().trim().min(1).max(200), // trim trước min: "   " bị từ chối
+  assigneeId: z.uuid().nullable().default(null),
+  dueAt: z.iso.datetime({ offset: true }).nullable().default(null),
+});
 
-  @IsString()
-  @Length(1, 200)
-  title!: string;
+export type CreateTaskDto = z.infer<typeof createTaskSchema>;
 
-  @IsEnum(['low', 'high'])
-  priority!: 'low' | 'high';
+// src/tasks/dto/update-task.dto.ts
+import { z } from 'zod';
 
-  @IsOptional()
-  @IsDateString()
-  dueDate?: string;
-}
+export const updateTaskSchema = z
+  .strictObject({
+    title: z.string().trim().min(1).max(200),
+    status: z.enum(['todo', 'doing', 'done']),
+    assigneeId: z.uuid().nullable(),
+    dueAt: z.iso.datetime({ offset: true }).nullable(),
+    version: z.number().int().positive(), // phiên bản client đang nhìn thấy
+  })
+  .partial() // mọi field thành tuỳ chọn
+  .refine((v) => Object.keys(v).some((k) => k !== 'version'), 'Cần ít nhất một field để sửa');
 
-// src/main.ts
-// app.useGlobalPipes(new ValidationPipe({
-//   whitelist: true,             // loại bỏ field không khai báo trong DTO
-//   forbidNonWhitelisted: true,  // hoặc trả 400 nếu có field lạ
-//   transform: true,             // chuyển plain object thành instance DTO, ép kiểu params
-// }));`
+export type UpdateTaskDto = z.infer<typeof updateTaskSchema>;`
         }
       },
       {
-        h: "Mass-assignment và whitelist",
+        h: "Đừng quên query",
         p: [
-          "Mass-assignment xảy ra khi bạn truyền nguyên body vào ORM: `prisma.user.update({ data: req.body })`. Kẻ tấn công chỉ cần gửi thêm `\"role\": \"admin\"` hoặc `\"balance\": 999999` là ghi được field lẽ ra không được sửa.",
-          "`whitelist: true` loại bỏ mọi field không có decorator trong DTO, còn `forbidNonWhitelisted: true` từ chối hẳn request. Kết hợp với việc tạo DTO riêng cho từng hành động (CreateUserDto khác UpdateProfileDto, không có field `role`), bạn chặn được lớp lỗi này."
-        ]
-      },
-      {
-        h: "Zod: một schema, cả kiểu lẫn validate",
-        p: [
-          "Zod định nghĩa schema bằng code và suy ra kiểu TypeScript bằng `z.infer`, không cần decorator. Zod mặc định bỏ qua (strip) key không khai báo, dùng `.strict()` để từ chối. Zod hợp với dự án chia sẻ schema giữa frontend và backend. class-validator gắn chặt hơn với hệ sinh thái Nest (Swagger plugin đọc được decorator). Chọn một cách và dùng thống nhất."
+          "Tham số trên URL luôn là chuỗi, nên `?limit=20` tới tay bạn là `\"20\"`. `z.coerce.number()` đổi sang số rồi mới kiểm tra. Không đặt mức tối đa thì `?limit=100000` là một cách rẻ tiền để làm sập database."
         ],
         code: {
           lang: "typescript",
-          file: "src/common/zod-validation.pipe.ts",
-          src: `import { BadRequestException, PipeTransform } from '@nestjs/common';
-import { z, type ZodType } from 'zod';
+          file: "src/tasks/dto/list-tasks-query.dto.ts",
+          src: `import { z } from 'zod';
 
-export class ZodValidationPipe<T> implements PipeTransform {
-  constructor(private readonly schema: ZodType<T>) {}
-  transform(value: unknown): T {
-    const r = this.schema.safeParse(value);
-    if (!r.success) throw new BadRequestException(r.error.issues);
-    return r.data;
-  }
-}
+export const listTasksQuerySchema = z.strictObject({
+  status: z.enum(['todo', 'doing', 'done']).optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(20), // query luôn là chuỗi, coerce đổi "20" thành 20
+  cursor: z.string().max(200).optional(),
+});
 
-export const createTaskSchema = z.object({
-  projectId: z.string().uuid(),
-  title: z.string().min(1).max(200),
-  priority: z.enum(['low', 'high']),
-}).strict();
-
-// @Post() create(@Body(new ZodValidationPipe(createTaskSchema)) dto: z.infer<typeof createTaskSchema>) {}`
+export type ListTasksQuery = z.infer<typeof listTasksQuerySchema>;`
         }
+      },
+      {
+        h: "Bật pipe và gắn schema",
+        p: [
+          "Nest 12 có sẵn `StandardSchemaValidationPipe`, hiểu được schema của Zod. Bật một lần cho cả app, rồi gắn schema vào từng tham số: `@Body({ schema: createTaskSchema }) dto: CreateTaskDto`. Tham số không khai báo schema thì pipe cho đi qua, nên quên gắn là không có kiểm tra nào cả.",
+          "Gom phần cài đặt chung vào hàm `configureApp`. `main.ts` và test cùng gọi nó, tránh cảnh test chạy với một app không có pipe còn production thì có. `exceptionFactory` giữ lại từng field sai, để client biết tô đỏ ô nào."
+        ],
+        code: {
+          lang: "typescript",
+          file: "src/app.setup.ts",
+          src: `import { BadRequestException, StandardSchemaValidationPipe, VersioningType, type INestApplication } from '@nestjs/common';
+
+// main.ts và e2e test cùng gọi hàm này, để app trong test cư xử giống hệt app thật
+export function configureApp(app: INestApplication) {
+  app.enableVersioning({ type: VersioningType.URI, defaultVersion: '1' });
+  app.useGlobalPipes(
+    new StandardSchemaValidationPipe({
+      exceptionFactory: (issues) =>
+        new BadRequestException({
+          errors: issues.map((i) => ({
+            field: i.path?.map((p) => String(typeof p === 'object' ? p.key : p)).join('.') ?? '',
+            message: i.message,
+          })),
+        }),
+    }),
+  );
+  return app;
+}`
+        }
+      },
+      {
+        h: "Mass-assignment: lỗi mà field lạ gây ra",
+        p: [
+          "Mass-assignment xảy ra khi bạn đưa nguyên body xuống tầng dữ liệu: `repo.update(id, req.body)`. Kẻ tấn công chỉ cần gửi thêm `\"role\": \"admin\"` hoặc `\"projectId\": \"...\"` là sửa được thứ không được phép sửa.",
+          "Hai lớp chặn: `strictObject` từ chối field không khai báo (`z.object` thường thì lặng lẽ bỏ đi), và mỗi hành động có DTO riêng. Người dùng tự sửa hồ sơ dùng `updateProfileSchema` không có `role`; quản trị viên đổi quyền dùng một schema khác, ở một endpoint khác."
+        ]
+      },
+      {
+        h: "Khi gặp dự án dùng class-validator",
+        p: [
+          "Rất nhiều dự án NestJS viết DTO bằng class và decorator: `@IsString() @Length(1, 200) title: string`, đi cùng `ValidationPipe`. Ý tưởng giống hệt. Cần nhớ ba tuỳ chọn: `whitelist: true` bỏ field lạ, `forbidNonWhitelisted: true` từ chối luôn, `transform: true` đổi kiểu. Query cần thêm `@Type(() => Number)` mới thành số. Vào dự án nào thì theo cách dự án đó đang dùng, đừng trộn hai cách."
+        ]
       }
     ],
     summary: [
-      "Validate mọi input ở biên; TypeScript không kiểm tra runtime.",
-      "ValidationPipe với whitelist, forbidNonWhitelisted, transform.",
-      "Mass-assignment: không truyền nguyên body vào ORM; mỗi hành động một DTO.",
-      "Zod suy ra kiểu từ schema; class-validator tích hợp sâu với Nest.",
-      "Chọn một cách và dùng thống nhất trong dự án."
+      "Kiểm tra mọi input ở biên; TypeScript không kiểm tra lúc chạy.",
+      "Zod: một schema cho cả kiểm tra lẫn kiểu; gắn bằng @Body({ schema }) và @Query({ schema }).",
+      "z.strictObject chặn field lạ; mỗi hành động một DTO.",
+      "Query là chuỗi: dùng z.coerce.number() và luôn có mức tối đa.",
+      "trim() trước min(1), nếu không chuỗi toàn dấu cách vẫn lọt."
     ],
     pitfalls: [
-      "Bật ValidationPipe nhưng quên `whitelist`: field lạ vẫn lọt vào DTO và có thể tới ORM.",
-      "Dùng một DTO chung cho create/update/admin: field chỉ admin được sửa bị lộ cho user thường.",
-      "Chỉ validate body mà quên query và params: `?limit=100000` có thể kéo sập DB."
+      "Khai báo kiểu `dto: CreateTaskDto` mà quên `{ schema }` trong `@Body()`: biên dịch qua, chạy được, và không có dòng kiểm tra nào.",
+      "`z.string().min(1)` cho tiêu đề: người dùng gõ ba dấu cách là tạo được task không tên. Thêm `.trim()` phía trước.",
+      "Dùng chung một DTO cho tạo, sửa và quản trị: field chỉ admin được sửa lọt vào tay người dùng thường.",
+      "Dùng `.partial()` rồi quên phân biệt `undefined` và `null`: `undefined` là \"không đổi\", `null` là \"xoá giá trị\". Gộp hai thứ thì người dùng không bao giờ bỏ được hạn chót."
     ],
     quiz: [
       {
-        q: "Vì sao khai báo kiểu `@Body() dto: CreateTaskDto` là chưa đủ để an toàn?",
+        q: "Handler viết `create(@Body() dto: CreateTaskDto)`, pipe toàn cục đã bật. Client gửi `{ \"title\": 123 }` và task vẫn được tạo. Vì sao?",
         options: [
-          "Vì Nest chỉ đọc kiểu DTO khi bật strict mode",
-          "Vì kiểu TypeScript bị xoá khi biên dịch, không kiểm tra lúc chạy",
-          "Vì DTO phải được đánh dấu @Injectable mới được kiểm tra",
-          "Vì @Body() chỉ kiểm tra kiểu với field bắt buộc"
+          "Pipe chỉ chạy khi NODE_ENV là production",
+          "Tham số chưa gắn schema nên pipe cho đi qua",
+          "Zod tự đổi số 123 thành chuỗi \"123\" rồi nhận",
+          "Kiểu CreateTaskDto chỉ kiểm tra field bắt buộc"
         ],
         answer: 1,
-        explain: "Kiểu chỉ tồn tại lúc compile. Cần ValidationPipe hoặc Zod để kiểm tra dữ liệu thực tế."
+        explain: "Kiểu TypeScript bị xoá khi biên dịch. Pipe cần schema thật: `@Body({ schema: createTaskSchema })`. Zod không tự đổi kiểu, trừ khi bạn viết `z.coerce`."
       },
       {
-        q: "`whitelist: true` trong ValidationPipe có tác dụng gì?",
+        q: "Schema dùng `z.object({ title })`, client gửi thêm `\"role\": \"admin\"`. Điều gì xảy ra, và đổi sang `z.strictObject` thì khác gì?",
         options: [
-          "Chỉ cho các IP trong danh sách được gọi API",
-          "Loại bỏ field không có decorator trong DTO",
-          "Chỉ validate các field nằm trong danh sách",
-          "Trả 400 cho mọi request có field lạ"
+          "Bị 400; strictObject thì ghi thêm một dòng cảnh báo vào log",
+          "role đi thẳng vào service; strictObject thì lặng lẽ bỏ nó đi",
+          "role bị bỏ lặng lẽ; strictObject thì trả 400 và nêu tên field",
+          "Cả hai cùng bỏ lặng lẽ, chỉ khác nhau ở kiểu suy ra được"
         ],
-        answer: 1,
-        explain: "Field không có decorator validation bị loại khỏi object, giúp chặn mass-assignment."
+        answer: 2,
+        explain: "`z.object` cắt field lạ nên vẫn an toàn, nhưng client gõ sai tên field sẽ không biết. `strictObject` báo `Unrecognized key`. Chỉ `z.looseObject` mới cho field lạ đi tiếp."
       },
       {
-        q: "Mass-assignment là gì?",
+        q: "Endpoint sửa hồ sơ gọi `users.update(id, req.body)`. Một người dùng thường tự biến mình thành quản trị viên. Họ đã làm gì?",
         options: [
-          "Client gửi quá nhiều request trong thời gian ngắn",
-          "Client ghi được field cấm vì server đưa nguyên body vào ORM",
-          "Server tạo hàng loạt bản ghi trong một transaction",
-          "Một user được gán nhiều role cùng lúc"
+          "Gửi lại request của admin bắt được trên mạng nội bộ",
+          "Gửi thêm field role vào body và server ghi nguyên xuống",
+          "Gửi thật nhiều request cùng lúc để vượt qua bước kiểm tra",
+          "Sửa vai trò trong token rồi gửi lại cho server xác nhận"
         ],
         answer: 1,
-        explain: "Ví dụ gửi thêm role: admin trong body khi server dùng body làm data cập nhật trực tiếp."
+        explain: "Đó là mass-assignment: server ghi mọi field client gửi. Sửa token thì chữ ký không còn đúng nên bị từ chối. Cách chặn là DTO riêng cho từng hành động."
       }
     ]
   },
@@ -1364,11 +1614,11 @@ export const createTaskSchema = z.object({
           lang: "json",
           file: "response 409",
           src: `{
-  "type": "https://api.example.com/problems/too-many-high-priority-tasks",
-  "title": "Too many high priority tasks",
+  "type": "https://api.example.com/problems/wip-limit-exceeded",
+  "title": "Vượt giới hạn task đang làm",
   "status": 409,
-  "detail": "Project 7f3a... already has 5 high priority tasks.",
-  "instance": "/v1/projects/7f3a.../tasks",
+  "detail": "Project đã có 5 task đang làm",
+  "instance": "/v1/tasks/4676c60b-42e3-42dd-b383-4806e990010d",
   "traceId": "b1c2d3e4"
 }`
         }
@@ -1376,43 +1626,86 @@ export const createTaskSchema = z.object({
       {
         h: "Exception Filter ánh xạ domain error",
         p: [
-          "`type: \"about:blank\"` là giá trị RFC cho phép khi lỗi không cần thêm ngữ nghĩa ngoài status. Với lỗi domain quan trọng, hãy dùng URI riêng để client xử lý theo `type` thay vì so sánh chuỗi `title`."
+          "Bảng `DOMAIN` là nơi duy nhất nối `code` của lỗi nghiệp vụ với mã HTTP. Thêm lỗi mới thì thêm một dòng ở đây. `toProblem` là hàm thuần (chỉ nhận vào và trả ra), nên test được mà không cần dựng server.",
+          "Lỗi có `type` riêng để client xử lý theo loại. `type: \"about:blank\"` là giá trị RFC cho phép khi lỗi không có ý nghĩa gì thêm ngoài mã trạng thái, ví dụ 404 do gõ sai đường dẫn."
         ],
         code: {
           lang: "typescript",
           file: "src/common/problem-details.filter.ts",
           src: `import { ArgumentsHost, Catch, ExceptionFilter, HttpException, Logger } from '@nestjs/common';
 import type { Request, Response } from 'express';
-import { TooManyHighPriorityTasksError } from '../tasks/tasks.service';
+import { STATUS_CODES } from 'node:http';
+import { DomainError } from './domain-error.js';
+
+// Nơi duy nhất biết lỗi nghiệp vụ nào ứng với mã HTTP nào
+const DOMAIN: Record<string, { status: number; title: string }> = {
+  'task-not-found': { status: 404, title: 'Không tìm thấy task' },
+  'wip-limit-exceeded': { status: 409, title: 'Vượt giới hạn task đang làm' },
+  'version-conflict': { status: 409, title: 'Dữ liệu đã bị thay đổi' },
+  'invalid-cursor': { status: 400, title: 'Cursor không hợp lệ' },
+};
+
+export interface Problem {
+  type: string;
+  title: string;
+  status: number;
+  detail?: string;
+  errors?: unknown;
+}
+
+export function toProblem(err: unknown): Problem {
+  if (err instanceof DomainError && DOMAIN[err.code]) {
+    return { type: \`https://api.example.com/problems/\${err.code}\`, ...DOMAIN[err.code], detail: err.message };
+  }
+  if (err instanceof HttpException && err.getStatus() < 500) {
+    const status = err.getStatus();
+    const body = err.getResponse();
+    const errors = typeof body === 'object' && 'errors' in body ? body.errors : undefined;
+    if (errors) return { type: 'https://api.example.com/problems/validation', title: 'Dữ liệu không hợp lệ', status, errors };
+    return { type: 'about:blank', title: STATUS_CODES[status] ?? 'Error', status, detail: err.message };
+  }
+  const status = err instanceof HttpException ? err.getStatus() : 500;
+  return { type: 'about:blank', title: STATUS_CODES[status] ?? 'Error', status }; // không kèm message nội bộ
+}
 
 @Catch()
 export class ProblemDetailsFilter implements ExceptionFilter {
   private readonly logger = new Logger(ProblemDetailsFilter.name);
 
-  catch(exception: unknown, host: ArgumentsHost) {
-    const ctx = host.switchToHttp();
-    const req = ctx.getRequest<Request>();
-    const res = ctx.getResponse<Response>();
-
-    let status = 500;
-    let title = 'Internal Server Error';
-    let detail: string | undefined;
-
-    if (exception instanceof TooManyHighPriorityTasksError) {
-      status = 409; title = 'Too many high priority tasks'; detail = exception.message;
-    } else if (exception instanceof HttpException) {
-      status = exception.getStatus(); title = exception.message;
-    } else {
-      // Lỗi không lường trước: log đầy đủ, trả thông tin tối thiểu
-      this.logger.error(exception);
-    }
-
-    res.status(status).type('application/problem+json').json({
-      type: 'about:blank', title, status, detail, instance: req.originalUrl,
+  catch(err: unknown, host: ArgumentsHost) {
+    const http = host.switchToHttp();
+    const req = http.getRequest<Request>();
+    const res = http.getResponse<Response>();
+    const problem = toProblem(err);
+    if (problem.status === 500) this.logger.error(err); // stack chỉ nằm trong log
+    if (res.headersSent) return res.end(); // đang stream dở thì không sửa được status nữa
+    res.status(problem.status).type('application/problem+json').json({
+      ...problem,
+      instance: req.originalUrl,
+      traceId: res.getHeader('x-request-id'), // id do middleware log gắn vào
     });
   }
-}
-// main.ts: app.useGlobalFilters(new ProblemDetailsFilter());`
+}`
+        }
+      },
+      {
+        h: "Gắn filter và xem kết quả thật",
+        p: [
+          "Thêm vào `configureApp`: `app.useGlobalFilters(new ProblemDetailsFilter());` và dòng import tương ứng. Gửi một body sai cả hai chỗ, bạn nhận đủ hai lỗi trong `errors`. Nếu chỉ thấy \"Bad Request\" mà không biết field nào sai thì filter đang làm mất phần chi tiết của pipe."
+        ],
+        code: {
+          lang: "json",
+          file: "POST /v1/projects/7f3a.../tasks với {\"title\":\"   \",\"role\":\"admin\"}",
+          src: `{
+  "type": "https://api.example.com/problems/validation",
+  "title": "Dữ liệu không hợp lệ",
+  "status": 400,
+  "errors": [
+    { "field": "title", "message": "Too small: expected string to have >=1 characters" },
+    { "field": "", "message": "Unrecognized key: \\"role\\"" }
+  ],
+  "instance": "/v1/projects/7f3a1c52-5a7a-4a63-9f7e-0d0f0b7e4c11/tasks"
+}`
         }
       },
       {
@@ -1423,7 +1716,7 @@ export class ProblemDetailsFilter implements ExceptionFilter {
         list: [
           "Lỗi người dùng (4xx): input sai, không có quyền, không tìm thấy. Trả detail rõ ràng, log mức warn hoặc info.",
           "Lỗi hệ thống (5xx): bug, DB mất kết nối. Trả thông báo chung, log mức error kèm stack và request-id để tra cứu.",
-          "Luôn trả kèm request-id/trace-id để người dùng báo lỗi và bạn tìm log tương ứng."
+          "Trả kèm `traceId` để người dùng đọc cho bạn và bạn tìm đúng dòng log. Id này do thư viện log ở bài sau gắn vào header `x-request-id`; chưa cài thì field này vắng mặt."
         ]
       }
     ],
@@ -1435,43 +1728,44 @@ export class ProblemDetailsFilter implements ExceptionFilter {
       "Kèm request-id để truy vết log."
     ],
     pitfalls: [
-      "Trả `err.message` của lỗi database ra client: có thể lộ tên bảng, câu SQL.",
-      "Client so sánh chuỗi `title` để xử lý logic: dùng `type` ổn định thay thế.",
-      "Log lỗi 4xx ở mức error: log bị nhiễu, cảnh báo giả liên tục."
+      "Trả `err.message` của lỗi database ra client: lộ tên bảng, tên cột, có khi cả câu SQL.",
+      "Filter chỉ đọc `exception.message` của lỗi validate: client nhận đúng một câu \"Bad Request\" và người dùng không biết sửa ô nào.",
+      "Client so sánh chuỗi `title` để rẽ nhánh: bạn sửa chính tả là app của họ hỏng. Dùng `type`.",
+      "Log lỗi 4xx ở mức error: mỗi lần người dùng gõ sai là một cảnh báo, vài tuần sau không ai đọc cảnh báo nữa."
     ],
     quiz: [
       {
-        q: "RFC nào hiện là chuẩn cho Problem Details for HTTP APIs?",
+        q: "Đối tác yêu cầu API trả lỗi \"theo Problem Details\". Response nào đúng chuẩn RFC 9457 nhất?",
         options: [
-          "RFC 7231",
-          "RFC 7807",
-          "RFC 9457",
-          "RFC 6749"
+          "200, application/json, { \"error\": true, \"code\": 409 }",
+          "409, application/json, { \"message\": \"Conflict\", \"stack\": \"...\" }",
+          "409, application/problem+json, { \"type\", \"title\", \"status\", \"detail\" }",
+          "409, text/plain, \"Vượt giới hạn, vui lòng thử lại sau ít phút\""
         ],
         answer: 2,
-        explain: "RFC 9457 thay thế RFC 7807. RFC 7231 là HTTP semantics cũ, RFC 6749 là OAuth 2.0."
+        explain: "Chuẩn quy định content-type `application/problem+json` và các field `type`, `title`, `status`, `detail`, `instance`. Lựa chọn thứ hai còn lộ stack trace. RFC 9457 thay cho RFC 7807 cũ."
       },
       {
-        q: "Với lỗi 500 không lường trước, response cho client nên chứa gì?",
+        q: "PostgreSQL ném `duplicate key value violates unique constraint \"users_email_key\"` mà filter chưa biết ánh xạ. Response nên là gì?",
         options: [
-          "Stack trace đầy đủ để client gửi lại khi báo lỗi",
-          "Thông báo chung kèm request-id; chi tiết chỉ nằm trong log",
-          "Nguyên err.message của thư viện database",
-          "Body rỗng với status 200 để client không hiển thị lỗi"
+          "500 với một câu chung và traceId, chi tiết nằm trong log",
+          "500 với nguyên câu lỗi để client dễ báo lại cho bạn",
+          "200 với mảng rỗng để màn hình của client không bị vỡ",
+          "400 với tên constraint để client biết field bị trùng"
         ],
-        answer: 1,
-        explain: "Chi tiết nội bộ chỉ nên nằm trong log. Client cần biết có lỗi và id để báo cáo."
+        answer: 0,
+        explain: "Chưa ánh xạ nghĩa là lỗi ngoài dự kiến: báo 500, không lộ tên bảng hay constraint. Sau đó bạn thêm ánh xạ thành 409 với thông báo tự viết."
       },
       {
-        q: "Field nào trong Problem Details dùng để client phân biệt loại lỗi một cách ổn định?",
+        q: "App mobile cần hiện hộp thoại riêng khi vượt giới hạn task, khác với các lỗi 409 khác. App nên dựa vào field nào?",
         options: [
-          "title",
-          "detail",
-          "type",
-          "instance"
+          "title, vì nó mô tả ngắn gọn loại lỗi",
+          "detail, vì nó giải thích đủ hoàn cảnh",
+          "type, vì nó là định danh không đổi",
+          "instance, vì nó chỉ đúng lần xảy ra"
         ],
         answer: 2,
-        explain: "type là URI định danh loại lỗi. detail thay đổi theo từng lần, title chỉ để con người đọc."
+        explain: "`title` và `detail` viết cho người đọc nên có thể được sửa câu chữ hoặc dịch. `instance` khác nhau ở mỗi lần. Chỉ `type` được cam kết ổn định."
       }
     ]
   },
@@ -1485,41 +1779,47 @@ export class ProblemDetailsFilter implements ExceptionFilter {
         h: "Vì sao log dạng JSON",
         p: [
           "Log dạng chữ tự do như `User 42 created order 99` dễ đọc bằng mắt nhưng khó tìm kiếm khi có hàng triệu dòng. Structured logging ghi mỗi dòng là một object JSON với các field cố định: `level`, `time`, `msg`, `reqId`, `userId`, `orderId`. Hệ thống log (Loki, Elasticsearch, CloudWatch) lọc được theo field: \"mọi log của request abc\", \"mọi lỗi của userId 42 trong 1 giờ qua\".",
-          "Pino là logger phổ biến nhất cho Node vì rất nhanh (ghi JSON tối giản; việc định dạng hay gửi log đi nơi khác được đẩy sang transport chạy trong worker thread riêng, hoặc để công cụ bên ngoài xử lý). Winston linh hoạt hơn về transport nhưng chậm hơn. Với NestJS, `nestjs-pino` tích hợp Pino và tự log mỗi request."
+          "Pino là logger phổ biến nhất cho Node vì rất nhanh (ghi JSON tối giản; việc định dạng hay gửi log đi nơi khác được đẩy sang transport chạy trong worker thread riêng, hoặc để công cụ bên ngoài xử lý). Winston linh hoạt hơn về transport nhưng chậm hơn. Với NestJS, `nestjs-pino` tích hợp Pino và tự log mỗi request. Cài: `npm i nestjs-pino pino-http pino` và `npm i -D pino-pretty`."
         ]
       },
       {
         h: "Request-id và correlation-id",
         p: [
-          "Một request đi qua API gateway, API, worker và service khác. Để ghép log của cùng một luồng, mỗi request mang một id: nhận từ header `x-request-id` nếu có (do gateway sinh), không có thì tự sinh, gắn vào mọi dòng log, trả lại trong response header, và truyền tiếp khi gọi service khác hoặc đẩy job vào queue. Khi dùng OpenTelemetry, trace-id đóng vai trò tương tự và nên được đưa vào log."
+          "Một request đi qua API gateway, API, worker và service khác. Để ghép log của cùng một luồng, mỗi request mang một id: nhận từ header `x-request-id` nếu có (do gateway sinh), không có thì tự sinh, gắn vào mọi dòng log, trả lại trong response header, và truyền tiếp khi gọi service khác hoặc đẩy job vào queue. Khi dùng OpenTelemetry, trace-id đóng vai trò tương tự và nên được đưa vào log.",
+          "Chỉ sinh id ở một chỗ. Middleware request-id viết tay ở bài Express và hàm context ở bài Profiling đều nên đọc lại id này, nếu không một request sẽ mang ba id khác nhau và không ghép được log."
         ],
         code: {
           lang: "typescript",
-          file: "src/app.module.ts",
-          src: `import { Module } from '@nestjs/common';
-import { LoggerModule } from 'nestjs-pino';
-import { randomUUID } from 'node:crypto';
+          file: "src/common/logging.ts",
+          src: `import { randomUUID } from 'node:crypto';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import type { Params } from 'nestjs-pino';
 
-@Module({
-  imports: [
-    LoggerModule.forRoot({
-      pinoHttp: {
-        level: process.env.LOG_LEVEL ?? 'info',
-        genReqId: (req, res) => {
-          const id = (req.headers['x-request-id'] as string) ?? randomUUID();
-          res.setHeader('x-request-id', id);
-          return id;
-        },
-        redact: ['req.headers.authorization', 'req.headers.cookie', '*.password'],
-        // Dev: định dạng dễ đọc; production: JSON thuần ra stdout
-        transport: process.env.NODE_ENV === 'development' ? { target: 'pino-pretty' } : undefined,
-      },
-    }),
-  ],
-})
-export class AppModule {}
-// main.ts: const app = await NestFactory.create(AppModule, { bufferLogs: true });
-//          app.useLogger(app.get(Logger));  // Logger từ 'nestjs-pino'`
+const isProd = process.env.NODE_ENV === 'production';
+
+export const loggingOptions: Params = {
+  pinoHttp: {
+    level: process.env.LOG_LEVEL ?? 'info',
+    genReqId: (req: IncomingMessage, res: ServerResponse) => {
+      const sent = req.headers['x-request-id'];
+      // Client gửi gì cũng được, nên chỉ nhận chuỗi ngắn và sạch
+      const id = typeof sent === 'string' && /^[\\w-]{1,64}$/.test(sent) ? sent : randomUUID();
+      res.setHeader('x-request-id', id); // filter lỗi đọc lại header này làm traceId
+      return id;
+    },
+    redact: {
+      // Dấu * chỉ khớp đúng một tầng: '*.password' không che password ở tầng gốc
+      paths: ['password', '*.password', 'req.body.password', 'req.headers.authorization', 'req.headers.cookie'],
+      censor: '[đã che]',
+    },
+    transport: isProd ? undefined : { target: 'pino-pretty' }, // production: JSON thuần ra stdout
+  },
+};
+
+// src/app.module.ts, trong imports:  LoggerModule.forRoot(loggingOptions)
+// src/main.ts:
+//   const app = configureApp(await NestFactory.create(AppModule, { bufferLogs: true }));
+//   app.useLogger(app.get(Logger));   // Logger lấy từ 'nestjs-pino'`
         }
       },
       {
@@ -1531,13 +1831,25 @@ export class AppModule {}
           "`error`: lỗi cần người xử lý (DB mất kết nối, job fail hết số lần retry).",
           "`warn`: bất thường nhưng hệ thống vẫn chạy (retry, gần chạm giới hạn).",
           "`info`: sự kiện nghiệp vụ quan trọng (order created, user signed up).",
-          "`debug`: chi tiết cho dev, tắt ở production mặc định."
+          "`debug`: chi tiết cho dev, tắt ở production mặc định. Trong JSON của Pino, level là số: 20 debug, 30 info, 40 warn, 50 error."
         ]
+      },
+      {
+        h: "Tìm lại một request",
+        p: [
+          "Khách gửi ảnh chụp màn hình có `traceId`. Với log JSON, một lệnh là thấy mọi dòng của request đó, kể cả dòng do worker ghi nếu bạn đã truyền id theo job. `jq` là công cụ lọc JSON ở dòng lệnh, đã gặp ở chương Nền tảng."
+        ],
+        code: {
+          lang: "bash",
+          file: "terminal",
+          src: `jq -c 'select(.req.id == "3f0e4a52" or .reqId == "3f0e4a52") | {time, level, msg}' app.log`
+        }
       },
       {
         h: "Không log dữ liệu nhạy cảm",
         p: [
-          "Log thường được giữ lâu và nhiều người truy cập. Không bao giờ log mật khẩu, token, header Authorization, cookie, số thẻ, và hạn chế log dữ liệu cá nhân (email, số điện thoại) theo quy định bảo vệ dữ liệu. Dùng `redact` của Pino để che các đường dẫn nhạy cảm, và cẩn thận khi log nguyên object request hay entity."
+          "Log thường được giữ lâu và nhiều người truy cập. Không bao giờ log mật khẩu, token, header Authorization, cookie, số thẻ, và hạn chế log dữ liệu cá nhân (email, số điện thoại) theo quy định bảo vệ dữ liệu. Dùng `redact` của Pino để che các đường dẫn nhạy cảm, và cẩn thận khi log nguyên object request hay entity.",
+          "`redact` làm việc theo đường dẫn, không theo tên field. `*.password` che `user.password` nhưng để lọt `password` ở tầng gốc và ở tầng thứ ba như `deep.user.password`. Vì vậy cách chắc nhất vẫn là không đưa cả object vào log, chỉ chọn vài field cần. Muốn yên tâm thì viết một test: log thử vài object có mật khẩu rồi kiểm tra chuỗi kết quả không chứa mật khẩu đó."
         ]
       }
     ],
@@ -1551,41 +1863,42 @@ export class AppModule {}
     pitfalls: [
       "Dùng `pino-pretty` ở production: tốn CPU và phá định dạng JSON mà hệ thống log cần.",
       "Log nguyên `req.body` của endpoint đăng nhập: mật khẩu nằm trong log.",
-      "Nối chuỗi `'order ' + id + ' created'`: không lọc được theo orderId và không gom nhóm được thông điệp."
+      "Nối chuỗi `'order ' + id + ' created'`: không lọc được theo orderId và không gom nhóm được thông điệp.",
+      "Chỉ khai báo `*.password` rồi yên tâm: `logger.info({ password })` và `req.body.password` vẫn in nguyên."
     ],
     quiz: [
       {
-        q: "Ưu điểm chính của structured logging là gì?",
+        q: "Bạn cần biết \"trong một giờ qua có bao nhiêu đơn trên 5 triệu bị lỗi, của những khách nào\". Dòng log nào trả lời được mà không phải viết regex?",
         options: [
-          "Log dễ đọc bằng mắt hơn khi xem terminal",
-          "Lọc và tổng hợp log theo field trên hệ thống log",
-          "Log chiếm ít dung lượng đĩa hơn log chữ",
-          "Không còn cần đặt log level cho từng dòng"
+          "Đơn 99 của khách 42, trị giá 7200000, bị lỗi timeout",
+          "[ERROR] order=99 | customer 42 | 7.2 triệu | timeout",
+          "{\"level\":50,\"msg\":\"đơn 99 của khách 42 lỗi, 7200000\"}",
+          "{\"level\":50,\"msg\":\"order failed\",\"orderId\":99,\"amount\":7200000}"
         ],
-        answer: 1,
-        explain: "Mỗi dòng là JSON có field nên truy vấn được như dữ liệu."
+        answer: 3,
+        explain: "Lọc `amount > 5000000` cần giá trị nằm ở field riêng và đúng kiểu số. Dòng thứ ba tuy là JSON nhưng mọi dữ liệu vẫn bị nhét vào một chuỗi. Muốn biết khách nào thì thêm field `customerId`."
       },
       {
-        q: "Request-id nên được xử lý thế nào khi API đẩy job vào BullMQ?",
+        q: "API nhận request, đẩy job tạo báo cáo vào hàng đợi, năm phút sau job lỗi. Làm sao từ log lỗi của worker tìm ra request gốc?",
         options: [
-          "Bỏ đi, vì job chạy sau khi request đã kết thúc",
-          "Đưa vào dữ liệu job để worker gắn vào log của nó",
-          "Để worker tự sinh id mới cho mỗi lần xử lý job",
-          "Chỉ lưu vào database cùng bản ghi nghiệp vụ"
+          "Đưa requestId vào dữ liệu job, worker gắn nó vào log",
+          "Cho worker sinh id mới rồi so thời gian của hai bên",
+          "Không tìm được, vì request đã kết thúc trước khi job chạy",
+          "Tăng log level của worker lên debug để thấy request"
         ],
-        answer: 1,
-        explain: "Truyền id theo job giúp nối log từ request tới lúc worker xử lý."
+        answer: 0,
+        explain: "Id phải đi cùng dữ liệu job. So thời gian thì sai ngay khi có vài request cùng lúc. Tăng log level không tạo ra thông tin chưa từng được truyền sang."
       },
       {
-        q: "Cách viết log nào tốt nhất?",
+        q: "Dòng log nào vừa lọc được theo người dùng vừa không làm lộ dữ liệu cá nhân?",
         options: [
-          "logger.info('user ' + id + ' login')",
-          "logger.info({ userId: id }, 'user login')",
-          "console.log(user)",
-          "logger.error('ok')"
+          "logger.info('user ' + user.email + ' login')",
+          "logger.info({ userId: user.id }, 'user login')",
+          "logger.info({ user, ip: req.ip }, 'user login')",
+          "logger.debug(JSON.stringify(user) + ' login')"
         ],
         answer: 1,
-        explain: "Dữ liệu ở field để lọc, message cố định để gom nhóm. console.log(user) có thể lộ dữ liệu nhạy cảm."
+        explain: "Chỉ cần id là truy ra được người dùng trong database. Ba dòng còn lại đưa email hoặc cả object `user` (có thể gồm hash mật khẩu) vào nơi lưu lâu và nhiều người đọc."
       }
     ]
   },
@@ -1610,7 +1923,7 @@ export class AppModule {}
           "Codebase: một repo, nhiều lần deploy (dev, staging, prod) từ cùng code.",
           "Dependencies: khai báo đầy đủ và khoá phiên bản (package-lock.json), không dựa vào công cụ cài sẵn trên máy.",
           "Config: mọi thứ khác nhau giữa các môi trường nằm trong env, không nằm trong code.",
-          "Backing services: DB, Redis, S3 là tài nguyên gắn vào qua URL; đổi từ Postgres local sang RDS chỉ là đổi env.",
+          "Backing services: DB, Redis, S3 là tài nguyên gắn vào qua URL; đổi từ PostgreSQL trên máy bạn sang dịch vụ managed chỉ là đổi env.",
           "Build, release, run: tách rõ build image, kết hợp image với config thành release, và chạy release.",
           "Processes: stateless, không lưu dữ liệu cần giữ trong bộ nhớ hay đĩa cục bộ.",
           "Port binding: ứng dụng tự mở HTTP server và lắng nghe một port (Node làm việc này sẵn), không phụ thuộc vào web server bên ngoài như Apache/Tomcat nạp nó vào.",
@@ -1643,6 +1956,49 @@ await app.listen(Number(process.env.PORT ?? 3000), '0.0.0.0');
         p: [
           "Khi config nằm ở env và process stateless, pipeline chỉ cần build một image, rồi promote cùng image đó qua staging và production với config khác. Rollback là chạy lại image cũ. Scale là tăng số replica. Nếu ứng dụng vi phạm (hard-code config, ghi file cục bộ), mỗi bước tự động hoá đều gặp ngoại lệ phải xử lý tay."
         ]
+      },
+      {
+        h: "Toàn bộ main.ts và app.module.ts tới lúc này",
+        p: [
+          "Các bài trước mỗi bài thêm một mảnh. Đây là bản ghép đủ để bạn đối chiếu. Thứ tự có ý nghĩa: `LoggerModule` đứng đầu để mọi request đều có id; `useLogger` gọi trước khi mở cổng để không mất log khởi động."
+        ],
+        code: {
+          lang: "typescript",
+          file: "src/app.module.ts",
+          src: `import { Module } from '@nestjs/common';
+import { ConfigModule } from '@nestjs/config';
+import { LoggerModule } from 'nestjs-pino';
+import { loggingOptions } from './common/logging.js';
+import { validateEnv } from './config/env.js';
+import { HealthModule } from './health/health.module.js';
+import { ReportsModule } from './reports/reports.module.js';
+import { TasksModule } from './tasks/tasks.module.js';
+
+@Module({
+  imports: [
+    LoggerModule.forRoot(loggingOptions),
+    ConfigModule.forRoot({ isGlobal: true, validate: validateEnv }),
+    HealthModule,
+    TasksModule,
+    ReportsModule,
+  ],
+})
+export class AppModule {}
+
+// src/main.ts
+import { ConfigService } from '@nestjs/config';
+import { NestFactory } from '@nestjs/core';
+import { Logger } from 'nestjs-pino';
+import { AppModule } from './app.module.js';
+import { configureApp } from './app.setup.js';
+import type { Env } from './config/env.js';
+
+const app = configureApp(await NestFactory.create(AppModule, { bufferLogs: true }));
+app.useLogger(app.get(Logger));
+app.enableShutdownHooks([], { useProcessExit: true });
+const config = app.get<ConfigService<Env, true>>(ConfigService);
+await app.listen(config.get('PORT', { infer: true }), '0.0.0.0');`
+        }
       }
     ],
     summary: [
@@ -1653,43 +2009,215 @@ await app.listen(Number(process.env.PORT ?? 3000), '0.0.0.0');
       "Dev/prod parity và một image cho mọi môi trường là nền của CI/CD."
     ],
     pitfalls: [
-      "Lưu file upload vào ổ cục bộ của container: mất khi Pod bị thay, không thấy ở replica khác.",
-      "Dev dùng SQLite, production dùng Postgres: lỗi chỉ lộ ra ở production. Dùng Compose với Postgres thật.",
-      "Chạy migration thủ công từ máy dev lên production: dùng cùng image và config như một admin process trong pipeline."
+      "Lưu file upload vào ổ cục bộ của container: file biến mất sau lần deploy kế tiếp, và replica khác trả 404 cho đúng file đó.",
+      "Dev dùng SQLite, production dùng PostgreSQL: test xanh, lên production mới lỗi kiểu dữ liệu và khoá. Dùng Docker Compose với đúng PostgreSQL.",
+      "Chạy migration bằng tay từ máy cá nhân lên production: không ai biết ai đã chạy gì, lúc nào. Chạy nó bằng chính image của bản deploy, trong pipeline."
     ],
     quiz: [
       {
-        q: "Theo 12-Factor, ứng dụng nên xử lý log thế nào?",
+        q: "Container của bạn ghi log vào `/var/log/app.log`. Pod bị thay lúc 3 giờ sáng và sáng ra bạn cần log của nó. Cách làm nào tránh được cảnh này?",
         options: [
-          "Ghi file log xoay vòng trong container",
-          "Ghi ra stdout, để nền tảng thu thập",
-          "Gửi thẳng tới hệ thống log qua SDK",
-          "Lưu vào một bảng trong database chính"
+          "Ghi file log xoay vòng để không bị đầy đĩa",
+          "Ghi log ra stdout để nền tảng thu thập",
+          "Ghi log vào một bảng trong database chính",
+          "Tăng dung lượng đĩa cục bộ của container"
         ],
         answer: 1,
-        explain: "Ứng dụng coi log là luồng sự kiện ra stdout; Docker/Kubernetes và agent log lo thu thập."
+        explain: "File trong container mất theo Pod, xoay vòng hay tăng đĩa đều không cứu được. stdout được agent của nền tảng gom về chỗ lưu riêng. Ghi vào database chính thì lúc database lỗi cũng là lúc mất log."
       },
       {
-        q: "Vì sao session không nên lưu trong RAM của process khi scale nhiều replica?",
+        q: "Sau khi tăng từ 1 lên 3 replica, người dùng thỉnh thoảng bị đẩy về trang đăng nhập dù vừa đăng nhập xong. Nghi ngờ gì trước?",
         options: [
-          "Vì RAM của container đắt hơn RAM của Redis",
-          "Vì request sau có thể tới replica không có session đó",
-          "Vì Map trong Node không an toàn khi có nhiều request",
-          "Vì TLS yêu cầu session lưu ngoài process"
+          "Session nằm trong RAM của từng process riêng lẻ",
+          "Token bị load balancer cắt bớt khi chuyển tiếp",
+          "Database quá tải nên trả về user bị rỗng",
+          "Đồng hồ của ba replica bị lệch múi giờ"
         ],
-        answer: 1,
-        explain: "Process phải stateless; state dùng chung đặt ở backing service như Redis."
+        answer: 0,
+        explain: "Request sau rơi vào replica khác, nơi không có session đó. \"Thỉnh thoảng\", và chỉ bắt đầu từ khi có nhiều replica, là dấu hiệu của state cục bộ. Chuyển session sang Redis."
       },
       {
-        q: "Nguyên tắc \"Backing services\" nghĩa là gì?",
+        q: "Đội muốn chuyển từ PostgreSQL trên máy dev sang dịch vụ managed ở production. Nếu app theo nguyên tắc \"Backing services\", việc cần làm là gì?",
         options: [
-          "Luôn tự host database cùng máy với ứng dụng",
-          "DB, cache, queue gắn vào qua cấu hình, đổi được mà không sửa code",
-          "Chỉ được dùng dịch vụ managed của nhà cung cấp cloud",
-          "Mỗi service phải chạy database riêng trong cùng container"
+          "Sửa code kết nối rồi build một image riêng cho production",
+          "Đổi giá trị DATABASE_URL, giữ nguyên code và image",
+          "Cài PostgreSQL vào cùng container với ứng dụng",
+          "Viết thêm một repository riêng cho dịch vụ managed"
         ],
         answer: 1,
-        explain: "Đổi từ Postgres local sang RDS chỉ cần đổi DATABASE_URL."
+        explain: "Database là tài nguyên gắn vào qua cấu hình. Phải build image riêng cho từng môi trường nghĩa là thứ bạn thử ở staging không phải thứ chạy ở production."
+      }
+    ]
+  },
+  "p03.m1.t7": {
+    sections: [
+      {
+        h: "Bạn sẽ có gì khi xong bài",
+        p: [
+          "Một dự án NestJS chạy được trên máy bạn, có `GET /health/live` trả 200, có test chạy xanh, và bạn hiểu từng file sinh ra để làm gì. Đây là nền của Task API, API quản lý công việc nhiều người dùng mà bạn xây tiếp suốt các chương backend.",
+          "Chuẩn bị: Node 24.15 trở lên (`node -v`), vì công cụ dòng lệnh của Nest 12 cần bản đó. Không cần Docker hay database ở bài này."
+        ]
+      },
+      {
+        h: "Tạo dự án",
+        p: [
+          "`npx` tải và chạy công cụ của Nest mà không phải cài lên máy. Ghim `@12` để bạn nhận đúng phiên bản khóa học dùng. Ba cờ phía sau trả lời sẵn các câu hỏi: dùng ESM, không gắn dịch vụ giám sát Observe, không thêm file cho trợ lý AI."
+        ],
+        code: {
+          lang: "bash",
+          file: "terminal",
+          src: `npx @nestjs/cli@12 new task-api --type esm --no-observe --skip-skills --package-manager npm
+cd task-api
+npm run start:dev
+
+# Terminal khác. Trên PowerShell gõ curl.exe thay cho curl
+curl -i http://localhost:3000/
+# HTTP/1.1 200 OK
+# ...
+# Hello World!`
+        }
+      },
+      {
+        h: "Từng file để làm gì",
+        p: [
+          "Lệnh trên tạo khoảng chục file. Những file bạn sẽ đụng tới:"
+        ],
+        list: [
+          "`package.json`: có `\"type\": \"module\"`, tức dự án dùng ESM. Script hay dùng: `start:dev` (tự biên dịch và chạy lại khi sửa file), `build`, `test`, `test:e2e`, `lint`.",
+          "`tsconfig.json`: `strict` đã bật; `emitDecoratorMetadata` để Nest đọc được kiểu của tham số constructor lúc chạy.",
+          "`src/main.ts`: điểm bắt đầu, tạo ứng dụng từ `AppModule` rồi mở cổng.",
+          "`src/app.module.ts`: module gốc, mọi module khác được khai báo ở đây.",
+          "`src/app.controller.ts`, `src/app.service.ts`: ví dụ \"Hello World!\", bạn sẽ xoá.",
+          "`dist/`: JavaScript sau khi biên dịch. Bản production chạy `node dist/main.js`, không chạy file `.ts`."
+        ]
+      },
+      {
+        h: "Quy tắc đuôi .js khi import",
+        p: [
+          "Trong dự án ESM, import một file của chính mình phải ghi đuôi `.js`, dù file bạn viết là `.ts`: `import { AppModule } from \"./app.module.js\"`. Lý do: TypeScript không sửa đường dẫn khi biên dịch, còn Node lúc chạy sẽ tìm đúng file `dist/app.module.js`. Gói cài từ npm thì không cần đuôi. Quên đuôi thì TypeScript báo lỗi TS2835, sửa đúng theo gợi ý trong thông báo."
+        ]
+      },
+      {
+        h: "Module đầu tiên của bạn",
+        p: [
+          "Xoá `app.controller.ts`, `app.controller.spec.ts` và `app.service.ts`. Tạo thư mục `src/health` với hai file dưới đây. Controller nhận request, module gom controller lại để khai báo với ứng dụng. `VERSION_NEUTRAL` nghĩa là đường dẫn này không mang tiền tố phiên bản `/v1` mà bạn sẽ bật sau."
+        ],
+        code: {
+          lang: "typescript",
+          file: "src/health/health.controller.ts",
+          src: `import { Controller, Get, VERSION_NEUTRAL } from '@nestjs/common';
+
+@Controller({ version: VERSION_NEUTRAL })
+export class HealthController {
+  @Get('health/live')
+  live() {
+    return { status: 'ok' }; // Nest tự đổi object thành JSON, mã mặc định của GET là 200
+  }
+
+  @Get('version')
+  version() {
+    return { version: process.env.APP_VERSION ?? 'dev' };
+  }
+}
+
+// src/health/health.module.ts
+import { Module } from '@nestjs/common';
+import { HealthController } from './health.controller.js';
+
+@Module({ controllers: [HealthController] })
+export class HealthModule {}
+
+// src/app.module.ts
+import { Module } from '@nestjs/common';
+import { HealthModule } from './health/health.module.js';
+
+@Module({ imports: [HealthModule] })
+export class AppModule {}`
+        }
+      },
+      {
+        h: "Chạy và kiểm tra",
+        p: [
+          "Lưu file, nhìn terminal đang chạy `start:dev`. Hai dòng `Mapped {/health/live, GET}` và `Mapped {/version, GET}` cho biết Nest đã thấy route. Không có dòng đó thì route chưa tồn tại, dù code trông đúng."
+        ],
+        code: {
+          lang: "bash",
+          file: "terminal",
+          src: `curl -i http://localhost:3000/health/live
+# HTTP/1.1 200 OK
+# {"status":"ok"}
+
+curl -i http://localhost:3000/khong-co
+# HTTP/1.1 404 Not Found
+# {"message":"Cannot GET /khong-co","error":"Not Found","statusCode":404}`
+        }
+      },
+      {
+        h: "Viết test đầu tiên và chụp lại điểm bắt đầu",
+        p: [
+          "File test cạnh code có đuôi `.spec.ts`, chạy bằng Vitest. File `test/app.e2e-spec.ts` sinh sẵn đang chờ chữ \"Hello World!\" ở `/`, sửa nó thành gọi `/health/live` rồi chạy `npm run test:e2e`. Xong thì commit: từ đây mỗi bài thêm một mảnh, và bạn luôn quay lại được bản chạy tốt."
+        ],
+        code: {
+          lang: "typescript",
+          file: "src/health/health.controller.spec.ts",
+          src: `import { HealthController } from './health.controller.js';
+
+describe('HealthController', () => {
+  it('báo ok khi process còn sống', () => {
+    expect(new HealthController().live()).toEqual({ status: 'ok' });
+  });
+});
+
+// Chạy: npm test`
+        }
+      }
+    ],
+    summary: [
+      "Tạo dự án: npx @nestjs/cli@12 new task-api --type esm; chạy: npm run start:dev",
+      "main.ts tạo app từ AppModule; mỗi tính năng là một module được import vào AppModule",
+      "ESM: import file nội bộ phải có đuôi .js",
+      "Route chỉ tồn tại khi thấy dòng Mapped trong log lúc khởi động",
+      "Production chạy node dist/main.js, không chạy file .ts"
+    ],
+    pitfalls: [
+      "Viết xong controller mà quên khai báo vào `controllers` của module, hoặc quên import module vào `AppModule`: không có lỗi nào, chỉ là gọi vào thì nhận 404. Tìm dòng `Mapped` trong log.",
+      "Import thiếu đuôi: `from \"./health.module\"` báo TS2835 khi biên dịch, hoặc `ERR_MODULE_NOT_FOUND` lúc chạy.",
+      "Cổng 3000 đang bị process khác giữ: `Error: listen EADDRINUSE: address already in use :::3000`. Tắt terminal cũ, hoặc chạy với `PORT=3001`.",
+      "Chép ví dụ NestJS cũ trên mạng có `require`, `__dirname` hoặc Jest vào dự án này: các ví dụ đó dành cho CommonJS."
+    ],
+    quiz: [
+      {
+        q: "Bạn viết `TasksController` với `@Get(\"tasks\")`, app khởi động không lỗi nhưng `GET /tasks` trả 404. Kiểm tra gì trước?",
+        options: [
+          "Controller đã nằm trong một module mà AppModule import chưa",
+          "Controller đã được đánh dấu @Injectable() để Nest tạo được chưa",
+          "File đã được đổi đuôi từ .ts sang .js trong thư mục src chưa",
+          "main.ts đã gọi app.use() để gắn đường dẫn /tasks vào chưa"
+        ],
+        answer: 0,
+        explain: "Nest chỉ biết những gì được khai báo từ `AppModule` đi xuống. Controller đứng ngoài thì không có dòng `Mapped` và không có lỗi. `@Controller()` là đủ, không cần `@Injectable()`."
+      },
+      {
+        q: "Vì sao trong file `.ts` lại phải viết `import { TasksService } from \"./tasks.service.js\"`?",
+        options: [
+          "Vì TypeScript chỉ đọc được kiểu từ file .js trong dist",
+          "Vì Node chạy file trong dist và ESM cần đường dẫn đủ đuôi",
+          "Vì đuôi .js báo cho Vitest biết file này không phải test",
+          "Vì Nest dò tên file theo đuôi .js để tạo provider"
+        ],
+        answer: 1,
+        explain: "Đường dẫn được giữ nguyên khi biên dịch, và ESM trong Node không tự thử thêm đuôi. TypeScript hiểu `./x.js` là đang trỏ tới `./x.ts` nên vẫn kiểm tra kiểu bình thường."
+      },
+      {
+        q: "Bạn sửa code nhưng server production vẫn trả kết quả cũ, trong khi `start:dev` trên máy bạn đã đúng. Bước nào hay bị quên?",
+        options: [
+          "Chạy lại npm install để cập nhật thư viện",
+          "Xoá cache của trình duyệt trên máy chủ",
+          "Chạy npm run build rồi khởi động lại process",
+          "Bật chế độ watch cho process ở production"
+        ],
+        answer: 2,
+        explain: "Production chạy `node dist/main.js`, nên phải build lại `dist/` và khởi động lại. `start:dev` tự làm cả hai việc nên ở máy bạn không thấy vấn đề. Watch không dùng ở production."
       }
     ]
   },

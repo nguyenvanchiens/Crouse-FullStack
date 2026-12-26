@@ -118,7 +118,7 @@ export async function verifyAndUpgrade(user: { id: number; passwordHash: string 
         h: "Stateful session: server nhớ bạn",
         p: [
           "Sau khi đăng nhập, server tạo một session id ngẫu nhiên (ví dụ 32 byte), lưu thông tin phiên (userId, thời điểm tạo, thiết bị) vào Redis hoặc DB, và gửi session id về trình duyệt trong cookie HttpOnly. Mỗi request, server đọc cookie, tra session store để biết bạn là ai.",
-          "Ưu điểm lớn nhất là kiểm soát: muốn đăng xuất một thiết bị, khoá tài khoản, hay thu hồi mọi phiên sau khi đổi mật khẩu, chỉ cần xoá bản ghi session. Session id không chứa thông tin gì, lộ ra cũng không lộ dữ liệu. Chi phí: mỗi request thêm một lần tra Redis (thường dưới 1 ms) và cần một store dùng chung giữa các instance."
+          "Ưu điểm lớn nhất là kiểm soát: muốn đăng xuất một thiết bị, khoá tài khoản, hay thu hồi mọi phiên sau khi đổi mật khẩu, chỉ cần xoá bản ghi session. Session id không chứa dữ liệu nhưng là bí mật ngang mật khẩu: ai cầm nó là vào được với tư cách nạn nhân, nên không ghi vào log. Chi phí: mỗi request thêm một lần tra Redis (thường dưới 1 ms) và cần một store dùng chung giữa các instance."
         ],
         code: {
           lang: "typescript",
@@ -462,7 +462,7 @@ export function clearSessionCookie(res: Response) {
         h: "Authorization Code + PKCE",
         p: [
           "Đây là flow được khuyến nghị cho mọi client có người dùng: web server, SPA, mobile. Implicit flow (trả token thẳng trên URL) không còn được khuyến nghị vì token dễ lộ qua lịch sử trình duyệt, log và header Referer. RFC 9700 (OAuth 2.0 Security Best Current Practice, 01/2025) đã chính thức khuyến nghị không dùng implicit (SHOULD NOT), cấm password grant (MUST NOT), bắt buộc PKCE cho client công khai (SPA, mobile) và khuyến nghị PKCE cho cả client bí mật. OAuth 2.1 (vẫn đang là bản nháp IETF) gom các quy tắc đó thành chuẩn mới.",
-          "Hai loại client: confidential client (backend của bạn, giữ được `client_secret` an toàn) và public client (SPA, mobile app: mọi thứ trong code đều bị đọc được, nên không có secret). PKCE thay thế vai trò của secret cho public client ở bước đổi code."
+          "Hai loại client: confidential client (backend của bạn, giữ được `client_secret` an toàn) và public client (SPA, mobile app: mọi thứ trong code đều bị đọc được, nên không có secret). PKCE chứng minh bên đổi code là bên đã bắt đầu luồng, không xác thực client: backend vẫn phải dùng cả secret lẫn PKCE."
         ],
         list: [
           "Client sinh `code_verifier` ngẫu nhiên (43–128 ký tự) và tính `code_challenge = BASE64URL(SHA256(code_verifier))`.",
@@ -852,6 +852,7 @@ WHERE ur.user_id = 42;`
 import { Reflector } from '@nestjs/core';
 
 export const PERMISSIONS_KEY = 'permissions';
+export const Public = () => SetMetadata('public', true);
 export const RequirePermissions = (...perms: string[]) => SetMetadata(PERMISSIONS_KEY, perms);
 
 @Injectable()
@@ -863,7 +864,10 @@ export class PermissionsGuard implements CanActivate {
       ctx.getHandler(),
       ctx.getClass(),
     ]);
-    if (!required?.length) return true;
+    const isPublic = this.reflector.getAllAndOverride<boolean>('public', [ctx.getHandler(), ctx.getClass()]);
+    if (isPublic) return true;
+    // Quên khai báo quyền thì route bị chặn, không phải được mở
+    if (!required) throw new ForbiddenException('Route chưa khai báo quyền');
     const user = ctx.switchToHttp().getRequest().user as { permissions: string[] } | undefined;
     const ok = !!user && required.every((p) => user.permissions.includes(p));
     if (!ok) throw new ForbiddenException();
@@ -1381,7 +1385,7 @@ const { rows } = await pool.query('SELECT id, email FROM users WHERE email = $1'
 // Cột sắp xếp: whitelist, không ghép input thô
 const SORTABLE = { created: 'created_at', name: 'full_name' } as const;
 function listUsers(sortKey: string, dir: string) {
-  const column = SORTABLE[sortKey as keyof typeof SORTABLE] ?? 'created_at';
+  const column = Object.hasOwn(SORTABLE, sortKey) ? SORTABLE[sortKey as keyof typeof SORTABLE] : 'created_at';
   const direction = dir === 'asc' ? 'ASC' : 'DESC';
   return pool.query(\`SELECT id, full_name FROM users ORDER BY \${column} \${direction} LIMIT $1\`, [50]);
 }
@@ -1600,9 +1604,9 @@ export function safeHref(url: string) {
         ]
       },
       {
-        h: "Ví dụ: kiểm tra Origin và double-submit token",
+        h: "Ví dụ: kiểm tra Origin và token gắn với phiên",
         p: [
-          "Mẫu double-submit: server đặt một cookie chứa token (không HttpOnly để JS đọc được), frontend đọc và gửi lại trong header `X-CSRF-Token`. Server so khớp hai giá trị. Nên ký token bằng HMAC gắn với session id để kẻ kiểm soát một subdomain không tự ghi được cookie hợp lệ."
+          "Token được ký bằng HMAC gắn với phiên. Frontend gọi `GET /auth/csrf` (CORS chỉ cho origin của bạn), đọc token trong body, giữ trong bộ nhớ và gửi lại ở header `X-CSRF-Token`. Đừng đặt token vào cookie để JavaScript đọc: `app.devpath.vn` không đọc được cookie do `api.devpath.vn` đặt."
         ],
         code: {
           lang: "typescript",
@@ -1612,12 +1616,19 @@ import type { Request, Response, NextFunction } from 'express';
 
 const ALLOWED_ORIGINS = new Set(['https://app.devpath.vn']);
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
-const SECRET = process.env.CSRF_SECRET!;
+const sign = (sessionId: string, nonce: string) =>
+  createHmac('sha256', process.env.CSRF_SECRET!).update(\`\${sessionId}.\${nonce}\`).digest();
 
 export function issueCsrfToken(sessionId: string) {
   const nonce = randomBytes(16).toString('base64url');
-  const sig = createHmac('sha256', SECRET).update(\`\${sessionId}.\${nonce}\`).digest('base64url');
-  return \`\${nonce}.\${sig}\`;
+  return \`\${nonce}.\${sign(sessionId, nonce).toString('base64url')}\`;
+}
+
+// GET /auth/csrf : trả token trong BODY. CORS chỉ cho app.devpath.vn đọc body này
+export function csrfEndpoint(req: Request, res: Response) {
+  const sessionId = res.locals.sessionId as string | undefined; // middleware phiên đã gắn
+  if (!sessionId) return res.status(401).end();
+  res.set('Cache-Control', 'no-store').json({ csrfToken: issueCsrfToken(sessionId) });
 }
 
 export function csrfProtection(req: Request, res: Response, next: NextFunction) {
@@ -1626,12 +1637,16 @@ export function csrfProtection(req: Request, res: Response, next: NextFunction) 
   const origin = req.get('origin');
   if (!origin || !ALLOWED_ORIGINS.has(origin)) return res.status(403).json({ error: 'Bad origin' });
 
-  const header = req.get('x-csrf-token') ?? '';
-  const [nonce, sig] = header.split('.');
-  const sessionId = (req as any).sessionId as string;
-  const expected = createHmac('sha256', SECRET).update(\`\${sessionId}.\${nonce}\`).digest('base64url');
-  const ok = !!sig && sig.length === expected.length && timingSafeEqual(Buffer.from(sig), Buffer.from(expected));
-  if (!ok) return res.status(403).json({ error: 'Invalid CSRF token' });
+  // Chưa có phiên thì dừng ở đây, đừng ký cho chuỗi "undefined"
+  const sessionId = res.locals.sessionId as string | undefined;
+  const [nonce, sig] = (req.get('x-csrf-token') ?? '').split('.');
+  if (!sessionId || !nonce || !sig) return res.status(403).json({ error: 'Invalid CSRF token' });
+
+  const received = Buffer.from(sig, 'base64url');
+  const expected = sign(sessionId, nonce);
+  if (received.length !== expected.length || !timingSafeEqual(received, expected)) {
+    return res.status(403).json({ error: 'Invalid CSRF token' });
+  }
   next();
 }`
         }
@@ -1835,36 +1850,67 @@ bootstrap();`
         code: {
           lang: "typescript",
           file: "safe-fetch.ts",
-          src: `import { lookup } from 'node:dns/promises';
-import { BlockList, isIP } from 'node:net';
+          src: `import dns from 'node:dns';
+import http from 'node:http';
+import https from 'node:https';
+import { BlockList, isIP, type LookupFunction } from 'node:net';
 
-const blocked = new BlockList();
-blocked.addSubnet('0.0.0.0', 8);
-blocked.addSubnet('10.0.0.0', 8);
-blocked.addSubnet('127.0.0.0', 8);
-blocked.addSubnet('169.254.0.0', 16);
-blocked.addSubnet('172.16.0.0', 12);
-blocked.addSubnet('192.168.0.0', 16);
-blocked.addSubnet('100.64.0.0', 10);
-blocked.addAddress('::1', 'ipv6');
-blocked.addSubnet('fc00::', 7, 'ipv6');
-blocked.addSubnet('fe80::', 10, 'ipv6');
+// IPv4: chặn mọi dải không phải Internet công cộng
+const blocked4 = new BlockList();
+for (const cidr of ['0.0.0.0/8', '10.0.0.0/8', '100.64.0.0/10', '127.0.0.0/8', '169.254.0.0/16', '172.16.0.0/12',
+  '192.0.0.0/24', '192.0.2.0/24', '192.168.0.0/16', '198.18.0.0/15', '198.51.100.0/24', '203.0.113.0/24',
+  '224.0.0.0/4', '240.0.0.0/4']) {
+  const [net, bits] = cidr.split('/');
+  blocked4.addSubnet(net, Number(bits));
+}
+// IPv6: làm ngược lại, chỉ mở 2000::/3 (địa chỉ công cộng), trừ vài dải đặc biệt nằm trong đó.
+// Nhờ vậy ::, ::1, ::ffff:127.0.0.1, fc00::/7, fe80::/10, ff00::/8, 64:ff9b::/96 đều bị chặn mà không phải kể tên
+const public6 = new BlockList();
+public6.addSubnet('2000::', 3, 'ipv6');
+const special6 = new BlockList();
+special6.addSubnet('2001::', 23, 'ipv6');
+special6.addSubnet('2001:db8::', 32, 'ipv6');
+special6.addSubnet('2002::', 16, 'ipv6'); // 6to4: bọc một địa chỉ IPv4 bên trong
 
-export async function assertPublicUrl(raw: string): Promise<URL> {
+export function isForbidden(address: string): boolean {
+  const family = isIP(address);
+  if (family === 4) return blocked4.check(address);
+  if (family === 6) return !public6.check(address, 'ipv6') || special6.check(address, 'ipv6');
+  return true; // không phải IP: từ chối
+}
+
+// Kiểm tra NGAY trong lần phân giải DNS mà socket dùng để kết nối: không còn khe hở cho DNS rebinding
+const safeLookup: LookupFunction = (host, options, cb) => {
+  dns.lookup(host, { ...options, all: true }, (err, addrs) => {
+    if (err) return cb(err, '', 0);
+    if (!addrs.length || addrs.some((a) => isForbidden(a.address))) return cb(new Error('Địa chỉ bị chặn'), '', 0);
+    if (options.all) cb(null, addrs);
+    else cb(null, addrs[0].address, addrs[0].family);
+  });
+};
+
+export function safeFetch(raw: string, maxBytes = 5 * 1024 * 1024): Promise<{ status: number; type: string; body: Buffer }> {
   const url = new URL(raw);
   if (url.protocol !== 'https:' && url.protocol !== 'http:') throw new Error('Scheme không được phép');
   const host = url.hostname.replace(/^\\[|\\]$/g, '');
-  const addrs = isIP(host) ? [{ address: host, family: isIP(host) }] : await lookup(host, { all: true });
-  for (const a of addrs) {
-    const type = a.family === 6 ? 'ipv6' : 'ipv4';
-    if (blocked.check(a.address, type)) throw new Error('Địa chỉ nội bộ bị chặn');
-  }
-  return url;
-}
-
-// Dùng: không theo redirect tự động, có timeout
-const url = await assertPublicUrl(userInput);
-const res = await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(5000) });`
+  if (isIP(host) && isForbidden(host)) throw new Error('Địa chỉ bị chặn'); // URL ghi thẳng IP thì lookup không được gọi
+  const { get } = url.protocol === 'https:' ? https : http;
+  return new Promise((resolve, reject) => {
+    const req = get(url, { lookup: safeLookup, agent: false, signal: AbortSignal.timeout(5000) }, (res) => {
+      const chunks: Buffer[] = [];
+      let size = 0;
+      res.on('data', (c: Buffer) => {
+        size += c.length;
+        if (size > maxBytes) req.destroy(new Error('File quá lớn'));
+        else chunks.push(c);
+      });
+      res.on('error', reject);
+      // http.get không tự theo redirect: 3xx được trả về như một kết quả thường
+      res.on('end', () => resolve({ status: res.statusCode!, type: res.headers['content-type'] ?? '', body: Buffer.concat(chunks) }));
+    });
+    req.on('error', reject);
+  });
+}`
         }
       }
     ],
@@ -2380,22 +2426,27 @@ REDIS_URL="rediss://default:***@cache.internal:6380"`
           file: "field-crypto.ts",
           src: `import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 
-const KEY = Buffer.from(process.env.FIELD_KEY_BASE64!, 'base64'); // 32 byte, lấy từ secret manager
+// Khoá theo phiên bản, lấy từ secret manager. Thêm v2 rồi đổi CURRENT; giữ v1 tới khi mã hoá lại hết dữ liệu cũ
+const KEYS: Record<string, Buffer> = { v1: Buffer.from(process.env.FIELD_KEY_V1!, 'base64') }; // 32 byte
+const CURRENT = 'v1';
 
-export function encrypt(plain: string): string {
+// context: bảng, cột và id dòng, ví dụ \`users.totp:\${id}\`. Không bí mật, không lưu kèm, nhưng phải khớp khi giải
+export function encrypt(plain: string, context: string): string {
   const iv = randomBytes(12); // mới cho MỖI lần mã hoá
-  const cipher = createCipheriv('aes-256-gcm', KEY, iv);
+  const cipher = createCipheriv('aes-256-gcm', KEYS[CURRENT], iv, { authTagLength: 16 });
+  cipher.setAAD(Buffer.from(context));
   const ct = Buffer.concat([cipher.update(plain, 'utf8'), cipher.final()]);
-  const tag = cipher.getAuthTag();
-  return ['v1', iv.toString('base64'), tag.toString('base64'), ct.toString('base64')].join('.');
+  return [CURRENT, iv.toString('base64'), cipher.getAuthTag().toString('base64'), ct.toString('base64')].join('.');
 }
 
-export function decrypt(payload: string): string {
+export function decrypt(payload: string, context: string): string {
   const [version, iv, tag, ct] = payload.split('.');
-  if (version !== 'v1') throw new Error('Unknown key version');
-  const decipher = createDecipheriv('aes-256-gcm', KEY, Buffer.from(iv, 'base64'));
-  decipher.setAuthTag(Buffer.from(tag, 'base64')); // sai tag => final() ném lỗi
-  return Buffer.concat([decipher.update(Buffer.from(ct, 'base64')), decipher.final()]).toString('utf8');
+  if (!Object.hasOwn(KEYS, version)) throw new Error('Unknown key version');
+  // authTagLength: thiếu nó, Node nhận cả tag bị cắt còn 4 byte và kẻ sửa dữ liệu chỉ phải đoán 2^32
+  const d = createDecipheriv('aes-256-gcm', KEYS[version], Buffer.from(iv, 'base64'), { authTagLength: 16 });
+  d.setAuthTag(Buffer.from(tag, 'base64'));
+  d.setAAD(Buffer.from(context)); // bản mã chép sang dòng khác => final() ném lỗi
+  return Buffer.concat([d.update(Buffer.from(ct, 'base64')), d.final()]).toString('utf8');
 }`
         }
       }
@@ -2488,26 +2539,25 @@ REVOKE UPDATE, DELETE, TRUNCATE ON audit_logs FROM app_user;`
           file: "logger.ts",
           src: `import pino from 'pino';
 
+const FIELDS = ['password', 'newPassword', 'token', 'accessToken', 'refreshToken', 'code', 'secret', 'nationalId', 'phone'];
+
 export const logger = pino({
   redact: {
     paths: [
+      ...FIELDS,                              // logger.info(dto)
+      ...FIELDS.map((f) => \`*.\${f}\`),         // logger.info({ dto }), logger.info({ body })
+      ...FIELDS.map((f) => \`req.body.\${f}\`),  // dấu * chỉ thay cho ĐÚNG một cấp, nên cấp sâu hơn phải kể ra
       'req.headers.authorization',
       'req.headers.cookie',
-      '*.password',
-      '*.token',
-      '*.nationalId',
-      '*.phone'
+      'res.headers["set-cookie"]',            // đây là chỗ session id đi ra
     ],
     censor: '[REDACTED]',
   },
-});
-
-export function maskEmail(email: string) {
-  const [name, domain] = email.split('@');
-  return \`\${name.slice(0, 1)}***@\${domain}\`;
-}
-
-// logger.info({ userId: 42, action: 'profile.updated' });  // tốt: định danh, không PII`
+  serializers: {
+    // Link đặt lại mật khẩu có ?token=... : bỏ query string khỏi url trước khi ghi
+    req: (req) => ({ ...pino.stdSerializers.req(req), url: req.url?.split('?')[0], query: undefined }),
+  },
+});`
         }
       },
       {
@@ -2770,7 +2820,8 @@ export class AvatarController {
 
 const TOLERANCE_SEC = 300;
 
-export function verifyWebhook(rawBody: Buffer, header: string, secret: string): boolean {
+export function verifyWebhook(rawBody: Buffer, header: string | undefined, secret: string): boolean {
+  if (!header) return false; // thiếu header là từ chối gọn, không phải lỗi 500
   // header dạng: t=1758873600,v1=5257a8...
   // (Stripe có thể gửi nhiều v1 khi đang xoay secret; bản rút gọn này chỉ lấy một)
   const parts = Object.fromEntries(header.split(',').map((kv) => kv.split('=', 2)));

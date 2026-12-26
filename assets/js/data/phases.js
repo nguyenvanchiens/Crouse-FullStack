@@ -133,12 +133,15 @@ window.PHASES = [
         topics: [
           ["Kiểu dữ liệu & ép kiểu", "Primitive vs reference, == vs ===, truthy/falsy, NaN, số thực dấu phẩy động (0.1+0.2)."],
           ["Scope, hoisting, closure", "Lexical scope, TDZ với let/const, closure để đóng gói trạng thái."],
-          ["this, prototype, class", "4 quy tắc binding của this, prototype chain, class chỉ là cú pháp đường (syntactic sugar)."],
+          ["this, prototype, class", "Viết class từ đầu, 4 quy tắc binding của this, prototype chain."],
           ["Event loop", "Call stack, task queue, microtask (Promise) vs macrotask (setTimeout). Dự đoán thứ tự log."],
           ["Promise & async/await", "Promise.all/allSettled/race/any, xử lý lỗi, tránh await tuần tự không cần thiết."],
           ["Modules", "ESM vs CommonJS, import động, tree-shaking."],
           ["Xử lý mảng & object bất biến", "map/filter/reduce, spread, structuredClone, tránh mutate state."],
-          ["Debugging: đọc lỗi & dùng debugger", "Đọc stack trace, đặt breakpoint trong VS Code, node --inspect, thu hẹp phạm vi lỗi thay vì đoán mò."]
+          ["Debugging: đọc lỗi & dùng debugger", "Đọc stack trace, đặt breakpoint trong VS Code, node --inspect, thu hẹp phạm vi lỗi thay vì đoán mò."],
+          ["npm, package.json và chạy TypeScript", "Cài gói, dependencies và devDependencies, lockfile, scripts, npx, chạy thẳng file .ts."],
+          ["Lỗi: ném, bắt và tự định nghĩa", "throw, lớp Error riêng có code, cause, khi nào nên bắt và khi nào để lỗi đi tiếp."],
+          ["Ngày giờ và múi giờ", "Date, ISO 8601, UTC và giờ Việt Nam, bẫy khi đọc chuỗi ngày, gom nhóm theo ngày."]
         ],
         practice: [
           "Tự cài đặt Promise.all và debounce/throttle",
@@ -148,7 +151,8 @@ window.PHASES = [
           ["javascript.info", "https://javascript.info/"],
           ["You Don't Know JS", "https://github.com/getify/You-Dont-Know-JS"],
           ["Loupe – event loop visualizer", "http://latentflip.com/loupe/"]
-        ]
+        ],
+        order: [0, 1, 6, 2, 9, 4, 3, 5, 8, 7, 10]
       },
       {
         t: "TypeScript",
@@ -158,7 +162,9 @@ window.PHASES = [
           ["Union, narrowing, discriminated union", "Mô hình hoá trạng thái (loading/success/error) để compiler bắt lỗi thay bạn."],
           ["Utility & mapped types", "Partial, Pick, Omit, Record, ReturnType, keyof, typeof, conditional types."],
           ["tsconfig strict", "strict, noUncheckedIndexedAccess, paths, module resolution."],
-          ["Validation lúc runtime", "Kiểu TS mất khi chạy. Dùng Zod để validate input từ bên ngoài và suy ra kiểu."]
+          ["Validation lúc runtime", "Kiểu TS mất khi chạy. Dùng Zod để validate input từ bên ngoài và suy ra kiểu."],
+          ["Viết chương trình dòng lệnh (đọc/ghi file, tham số)", "process.argv, parseArgs, mã thoát, file JSON hỏng, ghi nguyên tử, trường bin."],
+          ["Test đầu tiên với Vitest", "describe/it/expect, test lỗi được ném ra, đọc test đỏ, chọn trường hợp biên."]
         ],
         practice: [
           "Viết type-safe event emitter bằng generics",
@@ -168,7 +174,8 @@ window.PHASES = [
           ["TypeScript Handbook", "https://www.typescriptlang.org/docs/handbook/intro.html"],
           ["type-challenges", "https://github.com/type-challenges/type-challenges"],
           ["Zod", "https://zod.dev/"]
-        ]
+        ],
+        order: [0, 2, 1, 3, 4, 5, 7, 6]
       },
       {
         t: "Cấu trúc dữ liệu & Giải thuật",
@@ -368,7 +375,8 @@ window.PHASES = [
           ["Validation & DTO", "class-validator/Zod tại biên hệ thống, whitelist field và chặn mass-assignment."],
           ["Xử lý lỗi tập trung", "Domain error → HTTP error, format lỗi thống nhất (RFC 9457 Problem Details), không lộ stack trace."],
           ["Structured logging", "Pino/Winston log JSON, request-id/correlation-id, log level, không log dữ liệu nhạy cảm."],
-          ["12-Factor App", "Config qua env, stateless process, log ra stdout, dev/prod parity. Đây là nền tảng để làm CI/CD."]
+          ["12-Factor App", "Config qua env, stateless process, log ra stdout, dev/prod parity. Đây là nền tảng để làm CI/CD."],
+          ["Dựng dự án NestJS từ thư mục trống", "Tạo dự án bằng Nest CLI, hiểu từng file, viết module đầu tiên, chạy và gọi thử bằng curl."]
         ],
         practice: [
           "Xây cùng một API bằng Express thuần và NestJS, so sánh"
@@ -377,7 +385,8 @@ window.PHASES = [
           ["NestJS Docs", "https://docs.nestjs.com/"],
           ["The Twelve-Factor App", "https://12factor.net/"],
           ["RFC 9457 Problem Details", "https://www.rfc-editor.org/rfc/rfc9457"]
-        ]
+        ],
+        order: [7, 0, 1, 2, 3, 4, 5, 6]
       },
       {
         t: "Thiết kế API",
@@ -455,7 +464,9 @@ window.PHASES = [
           ["CTE & Window functions", "WITH, recursive CTE (cây danh mục), ROW_NUMBER, RANK, LAG, SUM OVER."],
           ["Ràng buộc", "PK, FK (ON DELETE), UNIQUE, CHECK, NOT NULL. Để DB bảo vệ tính toàn vẹn dữ liệu."],
           ["Kiểu dữ liệu", "uuid, timestamptz (luôn lưu UTC), numeric cho tiền (không dùng float), jsonb, enum, array."],
-          ["View, Function, Trigger", "Dùng có chừng mực, tránh giấu nghiệp vụ vào DB."]
+          ["View, Function, Trigger", "Dùng có chừng mực, tránh giấu nghiệp vụ vào DB."],
+          ["Chạy PostgreSQL và tạo schema shop", "Docker một lệnh, psql, bốn bảng customers, products, orders, order_items dùng cho cả chương."],
+          ["INSERT, UPDATE, DELETE, RETURNING, upsert", "Ghi dữ liệu an toàn: WHERE, số dòng bị ảnh hưởng, INSERT ... ON CONFLICT."]
         ],
         practice: [
           "Làm hết bài tập pgexercises.com",
@@ -465,7 +476,8 @@ window.PHASES = [
           ["PostgreSQL Docs", "https://www.postgresql.org/docs/current/"],
           ["PostgreSQL Exercises", "https://pgexercises.com/"],
           ["roadmap.sh – PostgreSQL", "https://roadmap.sh/postgresql-dba"]
-        ]
+        ],
+        order: [5, 6, 0, 1, 2, 3, 4]
       },
       {
         t: "Thiết kế schema & hiệu năng",
@@ -854,7 +866,8 @@ window.PHASES = [
           ["Secrets, variables & environments", "Environment protection rules, người duyệt bắt buộc, secret theo môi trường."],
           ["OIDC tới cloud", "Không lưu AWS access key; GitHub OIDC → assume IAM role tạm thời."],
           ["Reusable workflows & composite actions", "DRY cho nhiều repo; versioning action; pin theo commit SHA để an toàn."],
-          ["Concurrency & self-hosted runner", "Huỷ run cũ khi có commit mới; runner riêng cho build nặng hoặc mạng nội bộ."]
+          ["Concurrency & self-hosted runner", "Huỷ run cũ khi có commit mới; runner riêng cho build nặng hoặc mạng nội bộ."],
+          ["Viết workflow từ file trống", "từ mười dòng yêu cầu tới workflow test, quét, đẩy image và deploy"]
         ],
         practice: [
           "Làm Lab 03 và Lab 04 trên trang Labs"
@@ -870,7 +883,7 @@ window.PHASES = [
         topics: [
           ["GitLab CI", ".gitlab-ci.yml: stages, jobs, rules, needs (DAG), artifacts, cache, environments, GitLab Runner."],
           ["Jenkins", "Declarative Jenkinsfile, agent, stage, credentials, shared library; vẫn phổ biến trong doanh nghiệp VN."],
-          ["CircleCI, Buildkite, TeamCity", "Biết để đọc hiểu; khái niệm tương đương nhau."],
+          ["Đọc một pipeline lạ", "Biết để đọc hiểu; khái niệm tương đương nhau."],
           ["Artifact repository", "Nexus, Artifactory, GHCR/ECR: lưu image, package có phiên bản, chính sách giữ lại."]
         ],
         practice: [
