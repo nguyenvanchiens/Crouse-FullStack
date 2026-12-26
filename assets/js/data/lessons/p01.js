@@ -9,31 +9,59 @@ Object.assign(window.LESSON_CONTENT, {
       {
         h: "Primitive và reference: giá trị nằm ở đâu",
         p: [
-          "JavaScript có 7 kiểu primitive: `string`, `number`, `bigint`, `boolean`, `undefined`, `null` và `symbol`. Mọi thứ còn lại (object, array, function, Date, Map...) đều là object, tức kiểu reference.",
+          "Bài này nối tiếp phần Nhập môn lập trình ở cuối chương 00. Bạn cần tự viết được một hàm duyệt mảng object bằng vòng lặp; nếu chưa, quay lại đó trước. Từ đây ta đi vào những chỗ JavaScript hay làm người ta sai.",
+          "JavaScript có 7 kiểu primitive (kiểu đơn giản): `string`, `number`, `bigint`, `boolean`, `undefined`, `null` và `symbol`. Mọi thứ còn lại (object, mảng, hàm, Date, Map...) đều là object, tức kiểu reference (tham chiếu).",
           "Primitive là bất biến và được so sánh theo giá trị. Khi bạn gán `let b = a` với `a` là số, `b` nhận một bản sao độc lập. Với object, biến chỉ giữ một tham chiếu tới vùng nhớ. Gán `const b = a` rồi sửa `b.name` thì `a.name` cũng đổi, vì cả hai cùng trỏ vào một object.",
-          "Trong backend, lỗi này hay xuất hiện khi bạn sửa trực tiếp object config dùng chung hoặc object nhận từ cache trong bộ nhớ. Một request vô tình làm hỏng dữ liệu của request khác."
+          "Lỗi thật hay gặp: cả chương trình dùng chung một object cấu hình mặc định, một hàm sửa thẳng vào nó cho tiện, và từ lúc đó mọi nơi khác nhận giá trị đã bị sửa. Trên server, việc này làm dữ liệu của người dùng này lọt sang người dùng khác."
         ],
         code: {
-          lang: "typescript", file: "src/reference.ts",
+          lang: "javascript",
+          file: "reference.mjs",
           src: `const defaults = { retries: 3, timeoutMs: 1000 };
 
 const cfgA = defaults;          // cùng tham chiếu
 cfgA.retries = 10;
-console.log(defaults.retries);  // 10 - defaults bị sửa theo!
+console.log(defaults.retries);  // 10: defaults bị sửa theo!
 
 const cfgB = { ...defaults, retries: 5 }; // object mới
-console.log(defaults.retries);  // vẫn 10
+console.log(cfgB.retries, defaults.retries); // 5 10
 
-console.log({ a: 1 } === { a: 1 }); // false: khác tham chiếu
-console.log("abc" === "abc");       // true: so sánh theo giá trị`
+const p = { a: 1 };
+const q = { a: 1 };
+console.log(p === q);           // false: hai object khác nhau dù nội dung giống
+console.log("abc" === "abc");   // true: chuỗi so sánh theo giá trị`
         }
       },
       {
         h: "== và ===, truthy và falsy",
         p: [
-          "`===` so sánh cả kiểu và giá trị, không ép kiểu. `==` ép kiểu trước khi so sánh theo một bảng quy tắc khá rối: `'0' == 0` là true, `[] == false` là true, `null == undefined` là true. Quy tắc an toàn: luôn dùng `===`. Ngoại lệ duy nhất hay gặp là `x == null` để bắt cả `null` lẫn `undefined`, nhưng bạn có thể thay bằng `x ?? giá_trị_mặc_định`.",
-          "Giá trị falsy gồm: `false`, `0`, `-0`, `0n`, `''`, `null`, `undefined`, `NaN`. Mọi thứ khác là truthy, kể cả `'0'`, `[]` và `{}`. Đây là nguồn bug kinh điển: `const limit = req.query.limit || 20` sẽ biến limit `0` thành `20`. Hãy dùng `??` vì nó chỉ thay thế khi giá trị là `null` hoặc `undefined`."
+          "`===` so sánh cả kiểu và giá trị, không ép kiểu. `==` ép kiểu trước khi so sánh theo một bảng quy tắc khá rối: `'0' == 0` là true, `[] == false` là true, `null == undefined` là true. Quy tắc an toàn: luôn dùng `===`. Ngoại lệ duy nhất hay gặp là `x == null` để bắt cả `null` lẫn `undefined`.",
+          "Giá trị falsy gồm: `false`, `0`, `-0`, `0n`, `''`, `null`, `undefined`, `NaN`. Mọi thứ khác là truthy, kể cả `'0'`, `[]` và `{}`. Vì vậy `const limit = options.limit || 20` biến limit `0` (số) thành `20`. Dùng `??` thì chỉ `null` và `undefined` bị thay."
         ]
+      },
+      {
+        h: "Ép kiểu: đổi sang số ngay ở cửa vào",
+        p: [
+          "Dữ liệu từ bên ngoài (ô nhập, tham số trên URL, file CSV, biến môi trường) gần như luôn là chuỗi. Dấu `+` với một chuỗi là phép nối, còn `-`, `*`, `/` thì tự đổi sang số. Nên cùng một giá trị mà cộng thì sai, trừ thì đúng.",
+          "Quy tắc: đổi kiểu một lần ngay khi nhận dữ liệu, kiểm tra kết quả, rồi bên trong chỉ dùng số. Với tham số trên URL, `??` một mình không đủ: `Number('abc')` là `NaN`, và `NaN ?? 20` vẫn là `NaN`."
+        ],
+        code: {
+          lang: "javascript",
+          file: "coercion.mjs",
+          src: `console.log("5" + 3);                // "53": nối chuỗi
+console.log("5" - 3);                // 2
+console.log(Number(""));             // 0, không phải NaN!
+console.log(Number("12abc"));        // NaN: có ký tự lạ là hỏng cả chuỗi
+console.log(parseInt("12abc", 10));  // 12: đọc được tới đâu lấy tới đó
+console.log(Number(null), Number(undefined)); // 0 NaN
+
+function toInt(raw, fallback) {
+  if (raw === undefined || raw.trim() === "") return fallback;
+  const n = Number(raw);
+  return Number.isInteger(n) ? n : fallback;
+}
+console.log(toInt("0", 20), toInt("", 20), toInt("abc", 20)); // 0 20 20`
+        }
       },
       {
         h: "NaN và số thực dấu phẩy động",
@@ -43,20 +71,21 @@ console.log("abc" === "abc");       // true: so sánh theo giá trị`
         ],
         list: [
           "Tiền tệ: lưu theo đơn vị nhỏ nhất (đồng, cent) bằng số nguyên, hoặc dùng kiểu `numeric` ở database và thư viện decimal ở code.",
-          "So sánh số thực: dùng sai số thay vì `===`. `Number.EPSILON` (khoảng 2.2e-16) chỉ hợp với số quanh 1; với số lớn hơn, dùng sai số tương đối như `Math.abs(a - b) <= Number.EPSILON * Math.max(Math.abs(a), Math.abs(b))` hoặc một ngưỡng tuyệt đối theo nghiệp vụ (ví dụ 1e-9).",
+          "So sánh số thực: đừng dùng `===`. Dùng ngưỡng, ví dụ `Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b))`. `Number.EPSILON` quá nhỏ: cộng 100 lần 19.99 được 1999.0000000000007, so bằng EPSILON vẫn bị coi là khác 1999.",
           "Số rất lớn: dùng `bigint` (`123n`), nhưng lưu ý `JSON.stringify` không serialize được bigint."
         ],
         code: {
-          lang: "typescript", file: "src/money.ts",
+          lang: "javascript",
+          file: "money.mjs",
           src: `console.log(0.1 + 0.2 === 0.3);           // false
 console.log(Number.isNaN(Number("abc")));  // true
 
 // Tính tiền bằng số nguyên (đơn vị: đồng)
 const priceVnd = 19_990;
 const qty = 3;
-const total = priceVnd * qty;              // 59970, chính xác
+console.log(priceVnd * qty);               // 59970, chính xác
 
-const opts: { limit?: number } = { limit: 0 };
+const opts = { limit: 0 };
 console.log(opts.limit || 20);             // 20: mất giá trị 0 hợp lệ
 console.log(opts.limit ?? 20);             // 0: chỉ thay khi null/undefined`
         }
@@ -65,32 +94,35 @@ console.log(opts.limit ?? 20);             // 0: chỉ thay khi null/undefined`
     summary: [
       "Primitive so sánh và sao chép theo giá trị; object so sánh và gán theo tham chiếu.",
       "Luôn dùng `===`; dùng `??` thay cho `||` khi 0 hoặc chuỗi rỗng là giá trị hợp lệ.",
+      "Dữ liệu từ bên ngoài là chuỗi: đổi sang số một lần ở cửa vào, kiểm tra bằng `Number.isInteger`, rồi mới dùng.",
       "Số trong JS là IEEE 754: không dùng số thực để tính tiền, cẩn thận với số nguyên vượt 2^53 - 1.",
       "Kiểm tra NaN bằng `Number.isNaN`, vì `NaN !== NaN`."
     ],
     pitfalls: [
-      "Dùng `value || default` cho tham số số, làm mất giá trị `0`. Hãy dùng `??`.",
-      "Sửa trực tiếp object dùng chung (config, cache) vì tưởng phép gán tạo bản sao. Hãy tạo object mới bằng spread hoặc `structuredClone`.",
-      "Parse id `bigint` từ database thành `number`, làm sai lệch các chữ số cuối. Hãy giữ dạng string hoặc dùng `BigInt`."
+      "Viết `limit || 20` cho một số có thể bằng 0. Triệu chứng: người dùng đặt 0 mà hệ thống chạy với 20, không có lỗi nào trong log. Dùng `??` sau khi đã đổi sang số.",
+      "Cộng một tham số lấy từ URL: `page + 1` ra `\"21\"` thay vì 3. Phép trừ vẫn đúng nên lỗi chỉ lộ ở một chỗ. Đổi sang số ngay khi nhận.",
+      "Tưởng `Number('')` là `NaN`. Nó là `0`, nên ô để trống thành số 0 hợp lệ và lọt qua mọi kiểm tra `Number.isNaN`.",
+      "Sửa trực tiếp object dùng chung vì tưởng phép gán tạo bản sao. Triệu chứng: giá trị đổi ở nơi không ai đụng tới. Tạo object mới bằng spread.",
+      "Đổi id `bigint` từ database thành `number`. Id trên 2^53 bị làm tròn, và bạn đọc nhầm bản ghi của người khác. Giữ dạng chuỗi."
     ],
     quiz: [
       {
-        q: "Biểu thức nào trả về `true`?",
-        options: ["`NaN === NaN`", "`[] === []`", "`null == undefined`", "`'0' === 0`"],
+        q: "Đồng nghiệp viết bốn phép so sánh sau. Phép nào cho `true`?",
+        options: ["`Number('x') === Number('x')`", "`['a'] === ['a']`", "`null == undefined`", "`'0' === 0`"],
         answer: 2,
-        explain: "`==` coi `null` và `undefined` là bằng nhau. `NaN` không bằng chính nó, hai mảng rỗng là hai tham chiếu khác nhau, còn `===` không ép kiểu nên `'0'` khác `0`."
+        explain: "`==` coi `null` và `undefined` là bằng nhau. `Number('x')` là `NaN` và `NaN` không bằng chính nó, hai mảng là hai tham chiếu khác nhau, còn `===` không ép kiểu nên chuỗi `'0'` khác số `0`."
       },
       {
-        q: "`const page = Number(req.query.page) || 1`. Người dùng gửi `page=0`. Kết quả là gì?",
-        options: ["0", "1", "NaN", "Lỗi runtime"],
+        q: "`const page = Number(raw) || 1`, trong đó `raw` lấy từ URL. Muốn trang 0 được giữ là 0, còn thiếu hoặc gõ chữ thì về 1. Sửa thế nào cho đúng?",
+        options: ["Đổi `||` thành `??`, vì `??` không coi 0 là thiếu", "Đổi sang số, rồi chỉ dùng khi `Number.isInteger(n)`", "So sánh `raw == 0` trước, còn lại giữ nguyên `||`", "Dùng `parseInt(raw) ?? 1` để bỏ qua các ký tự lạ"],
         answer: 1,
-        explain: "`0` là falsy nên `||` trả về vế phải là 1. Nếu 0 là giá trị hợp lệ, bạn cần `??` hoặc kiểm tra tường minh."
+        explain: "Kiểm tra `Number.isInteger(n)` giữ được 0 và loại được `NaN`. Đổi `||` thành `??` là bẫy: `Number(undefined)` và `Number('abc')` là `NaN`, mà `??` không thay `NaN`, nên trang thành `NaN`. `raw == 0` đúng với cả chuỗi rỗng."
       },
       {
-        q: "Cách nào phù hợp nhất để lưu giá sản phẩm và tính tổng đơn hàng?",
-        options: ["Dùng `number` với phần thập phân rồi làm tròn cuối cùng", "Dùng số nguyên theo đơn vị nhỏ nhất hoặc kiểu decimal", "Lưu dạng string rồi `parseFloat` khi tính", "Dùng `Math.round` sau mỗi phép cộng"],
+        q: "Giỏ hàng cộng 3 món giá 19.99 đô la và bị lệch một phần rất nhỏ so với cổng thanh toán. Cách sửa nào đúng gốc?",
+        options: ["Giữ `number` thập phân, làm tròn một lần ở kết quả cuối", "Lưu và tính theo cent bằng số nguyên, chỉ chia khi hiển thị", "Lưu giá dạng chuỗi rồi `parseFloat` ngay trước khi cộng", "Gọi `toFixed(2)` sau mỗi phép cộng rồi đổi lại thành số"],
         answer: 1,
-        explain: "Số thực IEEE 754 có sai số với các giá trị như 0.1. Số nguyên theo đơn vị nhỏ nhất hoặc kiểu decimal cho kết quả chính xác. Các cách còn lại vẫn dựa trên số thực nên sai số vẫn tích lũy."
+        explain: "Số nguyên theo đơn vị nhỏ nhất không có sai số. Làm tròn ở cuối trông ổn với giỏ nhỏ nhưng sai số vẫn cộng dồn, và khi so với tổng của bên khác sẽ có lúc lệch 1 cent. `parseFloat` và `toFixed` đều vẫn đi qua số thực."
       }
     ]
   },
@@ -115,7 +147,8 @@ console.log(opts.limit ?? 20);             // 0: chỉ thay khi null/undefined`
           "`let`, `const` và `class` cũng được hoist, nhưng không được khởi tạo. Từ đầu scope tới dòng khai báo, biến nằm trong Temporal Dead Zone (TDZ). Truy cập trong vùng này ném `ReferenceError`. TDZ giúp bạn phát hiện lỗi dùng biến trước khi gán, thay vì âm thầm nhận `undefined` như `var`."
         ],
         code: {
-          lang: "javascript", file: "src/hoisting.js",
+          lang: "javascript",
+          file: "src/hoisting.js",
           src: `console.log(greet("An")); // chạy được: function được hoist cả thân
 function greet(name) { return "Xin chào " + name; }
 
@@ -135,14 +168,16 @@ for (let j = 0; j < 3; j++) setTimeout(() => console.log("let", j)); // 0 1 2`
         h: "Closure: hàm nhớ môi trường nơi nó được tạo",
         p: [
           "Closure là khi một hàm giữ được tham chiếu tới các biến của scope bao ngoài, kể cả sau khi hàm ngoài đã chạy xong. Engine không giải phóng các biến đó vì vẫn còn hàm bên trong dùng tới.",
-          "Closure cho bạn cách đóng gói trạng thái riêng tư mà không cần class. Trong backend, bạn gặp nó ở khắp nơi: middleware factory nhận options rồi trả về hàm xử lý request, rate limiter giữ bộ đếm, hàm `memoize` giữ cache. Vòng lặp `let` in ra 0 1 2 ở ví dụ trên cũng nhờ mỗi vòng lặp tạo một binding mới cho closure bắt lấy."
+          "Closure cho bạn cách giữ trạng thái riêng mà bên ngoài không sửa được: bộ đếm lượt dùng thử, cache của một hàm, số lần nhập sai mật khẩu. Vòng lặp `let` in ra 0 1 2 ở ví dụ trên cũng nhờ mỗi vòng tạo một biến mới cho closure bắt lấy.",
+          "Một ứng dụng nữa là debounce: ô tìm kiếm chỉ gửi yêu cầu khi người dùng ngừng gõ 300 ms. Hàm trả về phải nhớ mã hẹn giờ của lần gõ trước để huỷ nó, và chỗ nhớ đó là closure. (`setTimeout(fn, ms)` hẹn chạy `fn` sau `ms` mili giây; bài Event loop giải thích kỹ.)"
         ],
         code: {
-          lang: "typescript", file: "src/rate-limiter.ts",
-          src: `function createCounter(limit: number) {
+          lang: "javascript",
+          file: "trial-counter.mjs",
+          src: `function createCounter(limit) {
   let count = 0; // trạng thái riêng, bên ngoài không truy cập được
   return {
-    hit(): boolean {
+    hit() {
       if (count >= limit) return false;
       count++;
       return true;
@@ -151,40 +186,53 @@ for (let j = 0; j < 3; j++) setTimeout(() => console.log("let", j)); // 0 1 2`
   };
 }
 
-const limiter = createCounter(2);
-console.log(limiter.hit(), limiter.hit(), limiter.hit()); // true true false`
+const an = createCounter(2);
+const binh = createCounter(2);              // bộ đếm khác, không dính tới an
+console.log(an.hit(), an.hit(), an.hit());  // true true false
+console.log(binh.hit());                    // true
+
+function debounce(fn, ms) {
+  let timer;                                // closure nhớ lần hẹn giờ trước
+  return (...args) => {
+    clearTimeout(timer);
+    timer = setTimeout(() => fn(...args), ms);
+  };
+}
+const search = debounce((q) => console.log("tìm:", q), 50);
+search("á"); search("áo"); search("áo khoác"); // chỉ in một dòng: tìm: áo khoác`
         }
       }
     ],
     summary: [
       "Lexical scope: phạm vi biến do vị trí khai báo trong code quyết định.",
       "`let`/`const` có block scope và TDZ; `var` có function scope và được khởi tạo `undefined`.",
-      "Closure giữ tham chiếu tới biến ngoài, dùng để đóng gói trạng thái như bộ đếm, cache, middleware factory.",
+      "Closure giữ tham chiếu tới biến ngoài, dùng để giữ trạng thái riêng như bộ đếm, cache, mã hẹn giờ.",
       "Mặc định dùng `const`, chỉ dùng `let` khi cần gán lại."
     ],
     pitfalls: [
-      "Dùng `var` trong vòng lặp có callback bất đồng bộ, khiến mọi callback thấy cùng một giá trị cuối. Dùng `let`.",
-      "Closure vô tình giữ object lớn (ví dụ cả request) trong một cache sống lâu, gây rò rỉ bộ nhớ. Chỉ bắt những giá trị thật sự cần.",
-      "Nghĩ rằng `let` không được hoist nên gọi trước khai báo sẽ nhận `undefined`. Thực tế là `ReferenceError` do TDZ."
+      "Dùng `var` trong vòng lặp có callback chạy sau. Triệu chứng: mọi callback cùng thấy giá trị cuối, ví dụ gửi 3 email mà cả 3 đều tới người cuối danh sách. Dùng `let`.",
+      "Đặt biến trạng thái ở ngoài hàm tạo thay vì bên trong. Triệu chứng: hai bộ đếm tưởng là riêng lại tăng cùng nhau, vì chúng dùng chung một biến.",
+      "Closure sống lâu (nằm trong cache hoặc trong hẹn giờ lặp) mà giữ một object lớn. Bộ nhớ tăng dần cho tới khi tiến trình bị giết. Chỉ bắt đúng giá trị cần dùng.",
+      "Nghĩ rằng đọc `let` trước dòng khai báo sẽ nhận `undefined`. Thực tế là `ReferenceError` do TDZ."
     ],
     quiz: [
       {
         q: "Đoạn `console.log(x); let x = 5;` cho kết quả gì?",
-        options: ["In ra `undefined`", "In ra 5", "Ném ReferenceError", "In ra `null`"],
+        options: ["In ra `undefined`, vì `x` đã được hoist", "In ra 5, vì engine đọc khai báo trước", "Ném `ReferenceError` ở dòng đầu", "Ném `SyntaxError`, không dòng nào chạy"],
         answer: 2,
-        explain: "`let` được hoist nhưng chưa khởi tạo. Truy cập trước dòng khai báo nằm trong TDZ nên ném ReferenceError. Chỉ `var` mới cho `undefined`."
+        explain: "`let` được hoist nhưng chưa khởi tạo, nên đọc trước dòng khai báo là nằm trong TDZ và ném `ReferenceError`. In ra `undefined` là hành vi của `var`. Cú pháp vẫn hợp lệ nên không phải `SyntaxError`."
       },
       {
-        q: "Closure là gì?",
-        options: ["Hàm được gọi ngay tại chỗ khai báo, không cần đặt tên", "Hàm vẫn truy cập được biến của scope nơi nó được tạo, kể cả khi scope đó đã kết thúc", "Hàm nhận hàm khác làm tham số hoặc trả về một hàm mới", "Cơ chế engine tự giải phóng biến khi hàm ngoài chạy xong"],
+        q: "`const a = createCounter(2); const b = createCounter(2);` với hàm ở ví dụ trên. Gọi `a.hit()` hai lần rồi gọi `b.hit()`. Lần gọi `b.hit()` trả về gì?",
+        options: ["`false`, vì `count` đã lên 2 sau hai lần gọi trước", "`true`, vì mỗi lần gọi `createCounter` tạo một `count` riêng", "`false`, vì hai object trả về dùng chung một closure", "`undefined`, vì `count` bị huỷ khi `createCounter` chạy xong"],
         answer: 1,
-        explain: "Closure là hàm cùng với môi trường lexical nó bắt được. IIFE là hàm gọi ngay, higher-order function là hàm nhận/trả về hàm; cả hai có thể tạo closure nhưng không phải định nghĩa của nó. Ngược lại, closure giữ biến lại chứ không giải phóng."
+        explain: "Mỗi lần gọi hàm ngoài tạo một scope mới với một biến `count` mới, nên `b` đếm từ 0. Biến không bị huỷ khi hàm ngoài chạy xong, vì hàm bên trong còn dùng tới nó. Muốn dùng chung thì phải đặt `count` ở ngoài hàm tạo."
       },
       {
-        q: "Vì sao `for (let i...)` với `setTimeout` in ra 0 1 2 còn `var` in ra 3 3 3?",
-        options: ["`let` khiến callback chạy đồng bộ, còn `var` để callback chạy bất đồng bộ", "Mỗi vòng lặp `let` tạo binding mới, còn `var` chỉ có một biến dùng chung cho cả hàm", "`setTimeout` sao chép giá trị `let` lúc đăng ký nhưng bỏ qua biến `var`", "`var` nằm trong TDZ nên callback chỉ đọc được giá trị cuối cùng"],
+        q: "`for (var i = 0; i < 3; i++) setTimeout(() => send(users[i]))`. Danh sách có 3 người. Chuyện gì xảy ra?",
+        options: ["Gửi lần lượt cho cả 3 người, đúng thứ tự trong mảng", "Cả 3 lần đều gọi `send(undefined)`, vì `i` đã là 3", "Cả 3 lần đều gửi cho người cuối, vì `i` dừng ở 2", "Chỉ gửi được người đầu, vì `i` bị khoá trong TDZ"],
         answer: 1,
-        explain: "Với `let`, mỗi vòng lặp có một biến `i` riêng mà closure bắt lấy. Với `var`, chỉ có một biến ở function scope, khi callback chạy thì vòng lặp đã kết thúc và giá trị là 3."
+        explain: "`var` chỉ có một biến `i` dùng chung. Khi callback chạy, vòng lặp đã xong và `i` là 3, mà `users[3]` không tồn tại. Nhiều người nghĩ `i` dừng ở 2, nhưng vòng lặp chỉ thoát khi `i < 3` sai. Đổi sang `let` là đủ."
       }
     ]
   },
@@ -195,6 +243,50 @@ console.log(limiter.hit(), limiter.hit(), limiter.hit()); // true true false`
       { id: "Wi-khBYt658", title: "Object prototype(cơ bản) trong JavaScript", channel: "F8 Official", lang: "vi", minutes: 8, embed: true }
     ],
     sections: [
+      {
+        h: "Viết một class từ đầu",
+        p: [
+          "Khi nhiều object có cùng dữ liệu và cùng hành vi, bạn mô tả chúng một lần bằng `class` rồi tạo từng object bằng `new`. Hàm `constructor` chạy lúc tạo và gán giá trị ban đầu; bên trong class, `this` là object đang được dùng.",
+          "Tên bắt đầu bằng `#` là private field: chỉ code bên trong class đọc và ghi được. `get` tạo thuộc tính chỉ đọc tính bằng code. `static` gắn hàm vào chính class, không phải vào từng object. `extends` tạo lớp con; constructor của lớp con phải gọi `super(...)` trước khi dùng `this`."
+        ],
+        code: {
+          lang: "javascript",
+          file: "account.mjs",
+          src: `class Account {
+  #balance = 0;                       // private: ngoài class không đọc được
+  constructor(owner) { this.owner = owner; }
+  get balance() { return this.#balance; }
+  deposit(amount) {
+    if (!Number.isInteger(amount) || amount <= 0) throw new Error("Số tiền không hợp lệ");
+    this.#balance += amount;
+  }
+  withdraw(amount) {
+    if (amount > this.#balance) throw new Error("Không đủ tiền");
+    this.#balance -= amount;
+  }
+  static open(owner, amount) {        // gọi bằng Account.open(...)
+    const a = new Account(owner);
+    a.deposit(amount);
+    return a;
+  }
+}
+
+class SavingsAccount extends Account {
+  constructor(owner, rate) {
+    super(owner);                     // phải gọi trước khi dùng this
+    this.rate = rate;
+  }
+  yearlyInterest() { return Math.round(this.balance * this.rate); }
+}
+
+const an = Account.open("An", 500_000);
+an.withdraw(200_000);
+console.log(an.owner, an.balance);    // An 300000
+const s = new SavingsAccount("Bình", 0.05);
+s.deposit(1_000_000);
+console.log(s.yearlyInterest());      // 50000`
+        }
+      },
       {
         h: "4 quy tắc binding của this",
         p: [
@@ -211,33 +303,39 @@ console.log(limiter.hit(), limiter.hit(), limiter.hit()); // true true false`
         h: "Arrow function và lỗi mất this",
         p: [
           "Arrow function không có `this` riêng. Nó lấy `this` từ scope bao ngoài lúc được tạo (lexical this), và `call`/`bind` không đổi được. Vì vậy arrow function rất hợp làm callback bên trong method.",
-          "Lỗi kinh điển: truyền method làm callback, ví dụ `router.get('/', controller.list)`. Khi router gọi hàm, không còn `controller.` đứng trước, nên implicit binding mất và `this` là `undefined`. Cách sửa: `controller.list.bind(controller)`, bọc bằng arrow `(req, res) => controller.list(req, res)`, hoặc khai báo method dạng class field arrow."
+          "Lỗi kinh điển: truyền method làm callback, ví dụ `names.map(greeter.hello)`. `map` nhận được một hàm trần, nó gọi mà không có `greeter.` đứng trước, nên `this` là `undefined`. Cách sửa: `greeter.hello.bind(greeter)`, bọc bằng arrow `(n) => greeter.hello(n)`, hoặc khai báo method dạng class field arrow. Từ chương 03 bạn sẽ gặp lại đúng lỗi này khi đưa method cho router của web framework.",
+          "Riêng `setTimeout` của Node gọi hàm với `this` là một object nội bộ tên Timeout. Khi đó có thể không có lỗi nào, chỉ ra `undefined` nằm lẫn trong kết quả, nên khó thấy hơn."
         ],
         code: {
-          lang: "typescript", file: "src/this-binding.ts",
-          src: `class UserController {
-  private prefix = "user:";
-
-  list() { return this.prefix + "list"; }
-  listArrow = () => this.prefix + "arrow"; // class field arrow: this cố định
+          lang: "javascript",
+          file: "lost-this.mjs",
+          src: `class Greeter {
+  prefix = "Xin chào ";
+  hello(name) { return this.prefix + name; }
+  helloArrow = (name) => this.prefix + name; // class field arrow: this cố định
 }
 
-const c = new UserController();
-const detached = c.list;
-// detached();                 // TypeError: this là undefined
-console.log(detached.call(c)); // "user:list" (explicit binding)
-const fn = c.listArrow;
-console.log(fn());             // "user:arrow"`
+const g = new Greeter();
+const names = ["An", "Bình"];
+try {
+  names.map(g.hello);
+} catch (e) { console.log(e.message); }
+// Cannot read properties of undefined (reading 'prefix')
+
+console.log(names.map((n) => g.hello(n)));   // [ 'Xin chào An', 'Xin chào Bình' ]
+console.log(names.map(g.hello.bind(g)));     // như trên
+console.log(names.map(g.helloArrow));        // như trên`
         }
       },
       {
-        h: "Prototype chain và class là cú pháp đường",
+        h: "Prototype chain: method của class nằm ở đâu",
         p: [
           "Mỗi object có một liên kết ẩn tới object khác gọi là prototype (xem bằng `Object.getPrototypeOf`). Khi truy cập thuộc tính không có trên object, engine tìm tiếp trên prototype, rồi prototype của prototype, cho tới `null`. Đó là prototype chain.",
-          "`class` trong JS là cú pháp đường trên cơ chế này. Method khai báo trong class nằm trên `Foo.prototype` và được mọi instance dùng chung, không sao chép vào từng object. `extends` nối prototype của lớp con vào lớp cha. Class vẫn có thêm vài hành vi riêng: bắt buộc gọi bằng `new`, luôn chạy strict mode, có private field `#x` thật sự."
+          "`class` trong JS là cú pháp gọn viết trên cơ chế này. Method khai báo trong class nằm trên `Foo.prototype` và được mọi instance dùng chung, không sao chép vào từng object. `extends` nối prototype của lớp con vào lớp cha. Class vẫn có thêm vài hành vi riêng: bắt buộc gọi bằng `new`, luôn chạy strict mode, có private field `#x` thật sự."
         ],
         code: {
-          lang: "javascript", file: "src/prototype.js",
+          lang: "javascript",
+          file: "src/prototype.js",
           src: `class Animal { speak() { return "..."; } }
 class Dog extends Animal { speak() { return "Gâu"; } }
 
@@ -250,34 +348,36 @@ console.log(typeof Dog);                // "function"`
       }
     ],
     summary: [
+      "Class gồm field, `constructor`, method; `#field` giấu dữ liệu, lớp con gọi `super(...)` trước khi dùng `this`.",
       "`this` được xác định lúc gọi hàm theo 4 quy tắc: new, explicit, implicit, default.",
       "Arrow function dùng `this` của scope bao ngoài và không bị `bind` thay đổi.",
       "Truyền method làm callback sẽ mất `this`; dùng `bind`, arrow wrapper hoặc class field arrow.",
-      "Class là cú pháp đường trên prototype; method nằm trên prototype và được chia sẻ."
+      "Class là cách viết gọn trên prototype; method nằm trên prototype và được chia sẻ."
     ],
     pitfalls: [
-      "Truyền `service.method` trực tiếp cho `setTimeout`, `array.map` hoặc router rồi gặp `Cannot read properties of undefined`. Hãy bind hoặc bọc bằng arrow.",
-      "Dùng arrow function làm method trên object literal rồi mong `this` là object đó. Arrow lấy `this` từ bên ngoài nên không trỏ tới object.",
-      "Sửa prototype của kiểu dựng sẵn như `Array.prototype`. Việc này ảnh hưởng toàn bộ ứng dụng và thư viện, hãy tránh."
+      "Truyền `service.method` thẳng cho `map` hoặc một hàm nhận callback rồi gặp `Cannot read properties of undefined`. Với `setTimeout` của Node thì không có lỗi, chỉ ra `undefined`. Bind hoặc bọc bằng arrow.",
+      "Quên `super(...)` trong constructor của lớp con: `ReferenceError: Must call super constructor in derived class before accessing 'this'`.",
+      "Dùng arrow function làm method trong object literal rồi mong `this` là object đó. Arrow lấy `this` từ bên ngoài nên ra `undefined` khi đọc thuộc tính.",
+      "Sửa prototype của kiểu dựng sẵn như `Array.prototype`. Mọi thư viện trong chương trình đều bị ảnh hưởng, và lỗi hiện ở nơi không liên quan."
     ],
     quiz: [
       {
-        q: "Trong ES module, `const f = obj.method; f();` thì `this` bên trong `method` (hàm thường) là gì?",
-        options: ["`obj`", "`globalThis`", "`undefined`", "Chính hàm `f`"],
+        q: "Trong ES module: `const f = account.deposit; f(100);`. `this` bên trong `deposit` là gì?",
+        options: ["`account`, vì hàm được lấy ra từ nó", "`globalThis`, vì hàm được gọi trơn", "`undefined`, vì không có gì đứng trước dấu chấm", "Chính hàm `f`, vì `f` là thứ đang được gọi"],
         answer: 2,
-        explain: "Gọi trơn là default binding. ES module luôn chạy strict mode nên `this` là `undefined`. Implicit binding chỉ áp dụng khi gọi dạng `obj.method()`."
+        explain: "`this` do cách gọi quyết định. Gọi trơn trong strict mode (module và class luôn strict) thì `this` là `undefined`. `account` chỉ là `this` khi gọi `account.deposit(...)`. `globalThis` là hành vi của chế độ không strict."
       },
       {
-        q: "Phát biểu nào đúng về arrow function?",
-        options: ["Có thể đổi `this` bằng `bind`", "Lấy `this` từ scope bao ngoài lúc được tạo", "Luôn có `this` là global object", "Dùng được với `new`"],
-        answer: 1,
-        explain: "Arrow function không có `this` riêng mà dùng lexical this. `bind`/`call` không đổi được nó, và arrow function không dùng với `new` được."
+        q: "`setTimeout(report.send, 1000)` chạy không đúng vì mất `this`. Cách nào KHÔNG sửa được?",
+        options: ["`setTimeout(() => report.send(), 1000)`", "`setTimeout(report.send.bind(report), 1000)`", "`setTimeout(report.send(), 1000)`", "Khai báo `send = () => {...}` trong class"],
+        answer: 2,
+        explain: "`report.send()` có dấu ngoặc nên chạy ngay lập tức, rồi đưa kết quả của nó (không phải hàm) cho `setTimeout`. Ba cách còn lại đều giữ đúng `this`: bọc arrow, bind, và class field arrow."
       },
       {
-        q: "Method khai báo trong class được lưu ở đâu?",
-        options: ["Sao chép riêng vào từng instance khi gọi `new`", "Trên `ClassName.prototype`, dùng chung cho mọi instance", "Trên chính hàm `ClassName` như một thuộc tính tĩnh", "Trong closure của constructor, mỗi instance một bản"],
+        q: "Một class có 5 method thường và bạn tạo 10.000 object từ nó. Có bao nhiêu bản của mỗi method trong bộ nhớ?",
+        options: ["10.000 bản, mỗi object giữ riêng một bản của method", "Một bản trên prototype, mọi object cùng dùng", "Hai bản: một trên class, một trên object đầu tiên", "Không bản nào, method được tạo lại mỗi lần gọi"],
         answer: 1,
-        explain: "Method thường của class nằm trên prototype nên mọi instance chia sẻ một bản. Chỉ class field (kể cả field arrow) mới được tạo riêng trên từng instance, còn method `static` mới nằm trên chính hàm class."
+        explain: "Method thường nằm trên `ClassName.prototype` nên chỉ có một bản. 10.000 bản là trường hợp của class field dạng arrow (`send = () => {}`), vì field được tạo riêng cho từng object. Đó là cái giá của cách sửa bằng field arrow."
       }
     ]
   },
@@ -290,8 +390,9 @@ console.log(typeof Dog);                // "function"`
       {
         h: "Vì sao cần event loop",
         p: [
+          "Bài này cần Promise và `await`. Nhắc lại: Promise là một kết quả sẽ có sau; `then(fn)` đăng ký hàm chạy khi có kết quả; `await p` tạm dừng hàm hiện tại cho tới khi `p` xong rồi chạy tiếp phần còn lại. Nếu ba ý này còn lạ, đọc bài Promise & async/await trước.",
           "JavaScript chạy code của bạn trên một luồng duy nhất với một call stack. Nếu mọi thao tác I/O (đọc file, gọi database, gọi HTTP) đều chặn luồng này, server chỉ phục vụ được một request tại một thời điểm.",
-          "Node.js giải quyết bằng cách giao I/O cho hệ điều hành và thread pool của libuv. Khi I/O xong, callback được xếp vào hàng đợi. Event loop là vòng lặp liên tục kiểm tra: nếu call stack rỗng thì lấy việc tiếp theo trong hàng đợi đưa vào chạy. Nhờ vậy một process Node phục vụ được hàng nghìn kết nối đồng thời, miễn là không có code nào chiếm CPU quá lâu."
+          "Node.js giải quyết bằng cách giao I/O cho hệ điều hành và thread pool của libuv. Khi I/O xong, callback được xếp vào hàng đợi. Event loop là vòng lặp liên tục kiểm tra: nếu call stack rỗng thì lấy việc tiếp theo trong hàng đợi đưa vào chạy. Nhờ vậy một process Node phục vụ được hàng nghìn kết nối đồng thời, miễn là không có code nào chiếm CPU quá lâu. Hình dung một quán chỉ có một nhân viên: gọi món xong thì chuyển phiếu cho bếp rồi tiếp khách kế, không đứng chờ món chín. Nhưng nếu nhân viên đó ngồi đếm tiền 2 phút thì cả hàng phải chờ."
         ]
       },
       {
@@ -301,7 +402,8 @@ console.log(typeof Dog);                // "function"`
           "Quy tắc cốt lõi: sau mỗi macrotask, event loop chạy hết toàn bộ microtask queue, kể cả microtask mới sinh ra trong lúc chạy, rồi mới sang macrotask tiếp theo. Riêng Node còn có `process.nextTick`, thường được chạy trước cả Promise microtask (ngoại lệ: khi code đang chạy bên trong một microtask, ví dụ lúc thực thi module ESM, thì hàng đợi Promise được xả trước)."
         ],
         code: {
-          lang: "javascript", file: "src/order.cjs",
+          lang: "javascript",
+          file: "src/order.cjs",
           src: `console.log("1: sync");
 
 setTimeout(() => console.log("6: timeout"), 0);
@@ -325,13 +427,27 @@ process.nextTick(() => console.log("3: nextTick"));
         h: "Cách dự đoán thứ tự log và bài học cho backend",
         p: [
           "Khi đọc đề, hãy làm ba bước. Bước 1: chạy hết code đồng bộ, lưu ý thân hàm async chạy đồng bộ cho tới `await` đầu tiên. Bước 2: chạy nextTick rồi các microtask theo thứ tự được xếp. Bước 3: mới tới timeout và các macrotask.",
-          "Bài học thực tế: code đồng bộ nặng như `JSON.parse` một payload hàng chục MB, vòng lặp tính toán lớn hay hàm `*Sync` sẽ chặn event loop. Trong thời gian đó mọi request khác đều phải chờ, độ trễ p99 tăng vọt. Hãy chia nhỏ công việc, chuyển sang `worker_threads`, hoặc đẩy vào job queue chạy nền."
+          "Bài học thực tế: code đồng bộ nặng như `JSON.parse` một file hàng chục MB, vòng lặp tính toán lớn hay hàm tên kết thúc bằng `Sync` sẽ chặn event loop. Trong thời gian đó mọi người dùng khác đều phải chờ, kể cả người chỉ xin một trang rất nhẹ. Cách xử lý: chia nhỏ công việc, chuyển sang `worker_threads` (luồng riêng của Node), hoặc đẩy sang một tiến trình chạy nền."
         ],
         list: [
-          "Tránh `fs.readFileSync`, `crypto.pbkdf2Sync` trong handler request.",
+          "Trên server, tránh `fs.readFileSync`, `crypto.pbkdf2Sync` trong code phục vụ người dùng. Trong script chạy một lần thì dùng được.",
           "Vòng đệ quy microtask (Promise tự gọi lại chính nó) có thể làm macrotask và I/O không bao giờ được chạy.",
-          "Theo dõi event loop lag bằng `perf_hooks.monitorEventLoopDelay` trong production."
-        ]
+          "Đo độ trễ của event loop trên hệ thống thật bằng `perf_hooks.monitorEventLoopDelay`."
+        ],
+        code: {
+          lang: "javascript",
+          file: "blocked.mjs",
+          src: `const t0 = performance.now();
+const since = () => Math.round((performance.now() - t0) / 50) * 50; // làm tròn 50 ms
+
+setTimeout(() => console.log("hẹn 100 ms, thật ra chạy lúc ~" + since() + " ms"), 100);
+
+// Giả làm việc tính toán nặng 500 ms, không có await nào
+while (performance.now() - t0 < 500) {}
+console.log("tính xong lúc ~" + since() + " ms");
+// tính xong lúc ~500 ms
+// hẹn 100 ms, thật ra chạy lúc ~500 ms: callback phải chờ hết việc đồng bộ`
+        }
       }
     ],
     summary: [
@@ -341,28 +457,29 @@ process.nextTick(() => console.log("3: nextTick"));
       "Code đồng bộ nặng chặn event loop và làm chậm mọi request khác."
     ],
     pitfalls: [
-      "Nghĩ `setTimeout(fn, 0)` chạy ngay lập tức. Nó chỉ được xếp vào macrotask queue và chạy sau mọi microtask.",
-      "Dùng API `*Sync` hoặc tính toán CPU nặng trong request handler. Dùng bản async, worker_threads hoặc job nền.",
-      "Quên rằng phần thân hàm async trước `await` đầu tiên chạy đồng bộ."
+      "Dựa vào `setTimeout(fn, 0)` để chạy ngay. Nó chỉ xếp hàng và chạy sau mọi code đồng bộ và mọi microtask.",
+      "Dùng hàm `*Sync` hoặc vòng lặp nặng trên server. Triệu chứng: mọi API cùng chậm một lúc, CPU một nhân 100%, database thì rảnh.",
+      "Quên rằng thân hàm async trước `await` đầu tiên chạy đồng bộ. Gắn `async` vào một hàm tính toán nặng không làm nó bớt chặn.",
+      "Đoán thứ tự `setTimeout(fn, 0)` và `setImmediate` ở code cấp ngoài cùng. Node không đảm bảo thứ tự hai cái này, nên đừng viết code dựa vào nó."
     ],
     quiz: [
       {
         q: "Thứ tự in của: `setTimeout(()=>log('A')); Promise.resolve().then(()=>log('B')); log('C');`",
         options: ["A B C", "C A B", "C B A", "B C A"],
         answer: 2,
-        explain: "Code đồng bộ chạy trước nên C in đầu tiên. Sau đó là microtask của Promise (B), cuối cùng là macrotask của setTimeout (A)."
+        explain: "Code đồng bộ chạy trước nên C in đầu tiên. Sau đó là microtask của Promise (B), cuối cùng là macrotask của setTimeout (A). `C A B` là lỗi hay gặp khi nghĩ hai hàng đợi chạy theo thứ tự đăng ký."
       },
       {
-        q: "Điều gì xảy ra khi một request handler chạy vòng lặp CPU mất 2 giây?",
-        options: ["Chỉ request đó chậm, các request khác không bị ảnh hưởng", "Node tự chuyển vòng lặp sang thread khác", "Mọi request khác trên process đó phải chờ vì event loop bị chặn", "Node tự hủy request sau 1 giây"],
+        q: "Một API xuất báo cáo chạy vòng lặp CPU mất 2 giây. Cùng lúc có người gọi API `/ping` rất nhẹ trên cùng process. Người đó thấy gì?",
+        options: ["Nhận kết quả ngay, vì `/ping` không liên quan tới báo cáo", "Nhận ngay, nếu hàm xuất báo cáo có khai báo `async`", "Phải chờ tới khi vòng lặp xong mới nhận được kết quả", "Nhận lỗi, vì Node tự huỷ request khi đang bận"],
         answer: 2,
-        explain: "Code JS của bạn chạy trên một luồng. Khi luồng bận, event loop không lấy được callback nào khác. Node không tự chuyển code sang thread khác, bạn phải dùng worker_threads."
+        explain: "Code JS chạy trên một luồng. Luồng đang bận thì event loop không lấy được việc khác. Khai báo `async` không giúp gì khi bên trong không có `await` nào nhường lượt. Node cũng không tự chuyển việc sang luồng khác hay tự huỷ."
       },
       {
-        q: "Microtask queue được xử lý khi nào?",
-        options: ["Định kỳ mỗi 4ms, độc lập với call stack", "Ngay khi call stack rỗng, trước macrotask tiếp theo", "Chỉ khi macrotask queue đã hoàn toàn trống", "Song song với macrotask trên một luồng khác"],
+        q: "Một callback của `then` lại đăng ký thêm một `then` khác. Lúc đó đã có sẵn một `setTimeout` 0 ms đang chờ. `then` mới chạy khi nào?",
+        options: ["Sau `setTimeout`, vì nó được đăng ký muộn hơn", "Trước `setTimeout`, vì hàng microtask được xả hết trước", "Ở vòng lặp sau, vì mỗi vòng chỉ chạy một microtask", "Cùng lúc với `setTimeout`, trên một luồng khác"],
         answer: 1,
-        explain: "Mỗi khi call stack rỗng sau một macrotask, event loop xả hết microtask queue rồi mới lấy macrotask tiếp. Không có chu kỳ cố định và không chạy song song."
+        explain: "Sau mỗi macrotask, Node chạy hết hàng microtask, kể cả microtask mới sinh ra trong lúc xả. Thứ tự đăng ký chỉ có ý nghĩa trong cùng một hàng đợi. Vì vậy một chuỗi `then` tự nối mãi sẽ làm `setTimeout` không bao giờ tới lượt."
       }
     ]
   },
@@ -375,9 +492,44 @@ process.nextTick(() => console.log("3: nextTick"));
       {
         h: "Promise và async/await hoạt động thế nào",
         p: [
+          "Đọc file, gọi API, hỏi database đều mất thời gian. JavaScript không đứng chờ: nó đưa bạn một Promise, tức tờ phiếu hẹn, rồi làm việc khác.",
           "Promise là object đại diện cho một kết quả sẽ có trong tương lai. Nó có 3 trạng thái: pending, fulfilled, rejected. Khi đã chuyển sang fulfilled hoặc rejected thì không đổi nữa (settled).",
-          "`async/await` là cú pháp trên Promise. Hàm `async` luôn trả về Promise. `await p` tạm dừng hàm hiện tại, trả quyền cho event loop, và tiếp tục khi `p` settled. Nếu `p` rejected, `await` ném lỗi, nên bạn bắt bằng `try/catch` như code đồng bộ. Promise rejected mà không ai bắt sẽ gây `unhandledRejection`, và từ Node 15 mặc định làm process thoát."
+          "`async/await` là cú pháp trên Promise. Hàm `async` luôn trả về Promise. `await p` tạm dừng hàm hiện tại, nhường cho code khác chạy, và tiếp tục khi `p` settled. Nếu `p` rejected, `await` ném lỗi, nên bạn bắt bằng `try/catch` như code đồng bộ. Promise rejected mà không ai bắt sẽ gây `unhandledRejection`, và từ Node 15 mặc định làm process thoát."
         ]
+      },
+      {
+        h: "Tự tạo Promise bằng new Promise",
+        p: [
+          "Phần lớn thời gian bạn dùng Promise do thư viện trả về. Bạn tự tạo khi cần bọc một hàm kiểu cũ nhận callback. `new Promise((resolve, reject) => {...})` chạy hàm bên trong ngay lập tức; gọi `resolve(giá_trị)` khi xong, `reject(lỗi)` khi hỏng.",
+          "Hàm `sleep` dưới đây dùng rất nhiều khi thử code: nó giả một thao tác mất thời gian mà không cần mạng hay database."
+        ],
+        code: {
+          lang: "javascript",
+          file: "new-promise.mjs",
+          src: `const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// Hàm kiểu cũ: báo kết quả qua callback (lỗi, giá trị)
+function readTemp(city, callback) {
+  setTimeout(() => {
+    if (city === "???") callback(new Error("Không có thành phố này"));
+    else callback(null, 31);
+  }, 10);
+}
+
+// Bọc lại thành hàm trả Promise để dùng được với await
+function readTempAsync(city) {
+  return new Promise((resolve, reject) => {
+    readTemp(city, (err, value) => (err ? reject(err) : resolve(value)));
+  });
+}
+
+console.log(await readTempAsync("Huế"));          // 31
+try {
+  await readTempAsync("???");
+} catch (e) { console.log(e.message); }           // Không có thành phố này
+await sleep(20);
+console.log("xong");`
+        }
       },
       {
         h: "Bốn hàm tổ hợp: all, allSettled, race, any",
@@ -395,29 +547,56 @@ process.nextTick(() => console.log("3: nextTick"));
         h: "Tránh await tuần tự không cần thiết",
         p: [
           "Lỗi hiệu năng phổ biến nhất là `await` lần lượt các thao tác độc lập với nhau. Nếu lấy user mất 50ms và lấy đơn hàng mất 80ms, chạy tuần tự tốn 130ms, chạy song song chỉ khoảng 80ms.",
-          "Ngược lại, đừng `Promise.all` cả nghìn truy vấn cùng lúc: bạn sẽ cạn connection pool của database. Với danh sách lớn, hãy xử lý theo lô hoặc giới hạn số tác vụ đồng thời."
+          "Ngược lại, đừng `Promise.all` cả nghìn lời gọi cùng lúc: bên kia sẽ chặn bạn vì gọi quá nhanh, hoặc database hết kết nối. Với danh sách lớn, chia lô như hàm `inBatches` dưới đây. Chia lô có nhược điểm: một việc chậm giữ cả lô phải chờ. Cách tốt hơn là giữ luôn đủ N việc đang chạy, xong việc nào lấy việc kế tiếp; bạn sẽ tự viết hàm đó trong bài tập."
         ],
         code: {
-          lang: "typescript", file: "src/dashboard.service.ts",
-          src: `async function getDashboard(userId: string) {
-  // Chậm: chạy lần lượt dù không phụ thuộc nhau
-  // const user = await getUser(userId);
-  // const orders = await getOrders(userId);
+          lang: "javascript",
+          file: "dashboard.mjs",
+          src: `const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const getUser = async (id) => { await sleep(50); return { id, name: "An" }; };
+const getOrders = async (id) => { await sleep(80); return [{ id: "o1", userId: id }]; };
 
-  // Nhanh: khởi chạy cả hai rồi chờ cùng lúc
-  const [user, orders] = await Promise.all([getUser(userId), getOrders(userId)]);
-  return { user, orders };
+console.time("lần lượt");
+const u = await getUser("u1");
+const o = await getOrders("u1");
+console.timeEnd("lần lượt");                       // khoảng 130 ms
+
+console.time("song song");
+const [user, orders] = await Promise.all([getUser("u1"), getOrders("u1")]);
+console.timeEnd("song song");                      // khoảng 80 ms
+console.log(user.name, orders.length);             // An 1
+
+// Danh sách dài: chạy từng lô \`size\` việc
+async function inBatches(items, size, fn) {
+  const out = [];
+  for (let i = 0; i < items.length; i += size) {
+    out.push(...(await Promise.all(items.slice(i, i + size).map(fn))));
+  }
+  return out;
 }
-
-// Timeout thật sự bằng AbortSignal (Node 18+)
-async function fetchWithTimeout(url: string, ms: number) {
+console.log(await inBatches([1, 2, 3, 4, 5], 2, async (n) => n * 10)); // [ 10, 20, 30, 40, 50 ]`
+        }
+      },
+      {
+        h: "Giới hạn thời gian chờ",
+        p: [
+          "Lời gọi mạng không có giới hạn thời gian có thể treo rất lâu và giữ luôn tài nguyên của bạn. `fetch` nhận `signal`; `AbortSignal.timeout(ms)` tạo sẵn một tín hiệu huỷ sau `ms` mili giây. Hết giờ thì `fetch` bị huỷ thật và ném lỗi tên `TimeoutError`.",
+          "Nhớ kiểm tra `res.ok`: `fetch` không ném lỗi khi server trả 404 hay 500, nó chỉ ném khi không nhận được phản hồi."
+        ],
+        code: {
+          lang: "javascript",
+          file: "fetch-timeout.mjs",
+          src: `async function getJson(url, ms) {
   const res = await fetch(url, { signal: AbortSignal.timeout(ms) });
   if (!res.ok) throw new Error("HTTP " + res.status);
   return res.json();
 }
 
-declare function getUser(id: string): Promise<{ id: string }>;
-declare function getOrders(id: string): Promise<unknown[]>;`
+try {
+  await getJson("https://example.com/khong-co", 3000);
+} catch (e) {
+  console.log(e.name, e.message); // Error HTTP 404 (hoặc TimeoutError nếu mạng quá chậm)
+}`
         }
       }
     ],
@@ -425,31 +604,32 @@ declare function getOrders(id: string): Promise<unknown[]>;`
       "Promise có 3 trạng thái và chỉ settle một lần; hàm async luôn trả về Promise.",
       "`all` cần tất cả thành công, `allSettled` lấy mọi kết quả, `race` lấy cái settle đầu tiên, `any` lấy cái thành công đầu tiên.",
       "Chạy song song các thao tác độc lập bằng `Promise.all` thay vì await từng cái.",
-      "Giới hạn mức song song với danh sách lớn và dùng `AbortController` để hủy thật sự."
+      "Giới hạn số việc chạy cùng lúc với danh sách lớn; dùng `AbortSignal.timeout` để huỷ lời gọi mạng thật sự."
     ],
     pitfalls: [
-      "Dùng `array.forEach(async ...)` rồi nghĩ code chờ xong. `forEach` không chờ Promise; hãy dùng `for...of` với await hoặc `Promise.all(array.map(...))`.",
-      "Viết `return somePromise()` (thiếu `await`) bên trong `try/catch`: hàm trả Promise ra ngoài trước khi nó reject, nên `catch` không bắt được lỗi. Dùng `return await` khi cần bắt lỗi tại chỗ. Gọi hàm async mà không `await` cũng không `.catch()` thì lỗi thành unhandled rejection.",
-      "Dùng `Promise.race` làm timeout rồi tưởng request đã bị hủy. Request vẫn chạy ngầm; dùng `AbortSignal.timeout`."
+      "Dùng `array.forEach(async ...)` rồi nghĩ code chờ xong. Triệu chứng: dòng \"đã gửi xong\" in ra trước khi gửi, và lỗi bên trong làm sập tiến trình. Dùng `for...of` với `await`, hoặc `Promise.all(array.map(...))`.",
+      "Viết `return save()` thiếu `await` bên trong `try/catch`. Hàm trả Promise ra ngoài trước khi nó hỏng, nên `catch` không bắt được. Dùng `return await save()` khi muốn bắt lỗi tại chỗ.",
+      "Quên `await` trước một hàm async. Triệu chứng: `if (isAdmin(user))` luôn đúng, vì một Promise là truthy.",
+      "Dùng `Promise.race` làm giới hạn thời gian rồi tưởng việc kia đã bị huỷ. Nó vẫn chạy ngầm; với `fetch` hãy truyền `AbortSignal.timeout`."
     ],
     quiz: [
       {
         q: "Bạn gửi email, SMS và push cùng lúc, muốn biết kênh nào lỗi mà không dừng các kênh khác. Nên dùng gì?",
-        options: ["`Promise.all`", "`Promise.allSettled`", "`Promise.race`", "`Promise.any`"],
+        options: ["`Promise.all` kèm một `try/catch` bao ngoài", "`Promise.allSettled` rồi lọc theo `status`", "`Promise.race` rồi gửi lại các kênh còn lại", "`Promise.any` rồi đọc `AggregateError`"],
         answer: 1,
-        explain: "`allSettled` chờ tất cả và trả trạng thái từng cái. `all` reject ngay khi có một lỗi, `race` và `any` chỉ quan tâm một kết quả."
+        explain: "`allSettled` chờ tất cả và trả trạng thái từng cái. `all` reject ngay ở lỗi đầu tiên nên bạn không biết hai kênh kia ra sao. `any` chỉ cho lỗi khi mọi kênh đều hỏng, còn `race` chỉ quan tâm kênh xong trước."
       },
       {
-        q: "Hai lời gọi `await a(); await b();` mất 100ms và 200ms, không phụ thuộc nhau. Viết lại bằng `Promise.all` thì mất khoảng bao lâu?",
-        options: ["300ms", "200ms", "100ms", "50ms"],
+        q: "`await a(); await b(); await c();` mất 100 ms, 200 ms và 50 ms. `c` cần kết quả của `a`; `b` không phụ thuộc gì. Viết lại tốt nhất thì mất khoảng bao lâu?",
+        options: ["350 ms", "200 ms", "150 ms", "300 ms"],
         answer: 1,
-        explain: "Chạy song song thì thời gian bằng tác vụ lâu nhất, khoảng 200ms. Tuần tự thì cộng dồn thành 300ms."
+        explain: "Chạy song song hai nhánh: `a` rồi `c` mất 150 ms, và `b` mất 200 ms. Tổng bằng nhánh dài nhất, 200 ms. 150 ms quên mất `b`; 300 ms là khi vẫn để `b` chờ `a`; 350 ms là chạy lần lượt."
       },
       {
-        q: "Khi `Promise.race([fetchData(), timeout(1000)])` kết thúc do timeout, điều gì xảy ra với `fetchData()`?",
-        options: ["Bị hủy tự động", "Vẫn tiếp tục chạy, kết quả bị bỏ qua", "Ném lỗi AbortError", "Được thử lại"],
+        q: "`async function isBlocked(id) {...}` trả `false`. Đoạn `if (isBlocked(user.id)) return 'bị khoá';` cho kết quả gì?",
+        options: ["Chạy tiếp như thường, vì hàm trả `false`", "Luôn trả `'bị khoá'`, vì Promise là truthy", "Ném lỗi, vì `if` không nhận được Promise", "Lúc đúng lúc sai, tuỳ tốc độ của database"],
         answer: 1,
-        explain: "Promise không có cơ chế hủy sẵn. `race` chỉ chọn kết quả đầu tiên; tác vụ còn lại vẫn chạy. Muốn hủy, truyền `AbortSignal` vào tác vụ."
+        explain: "Thiếu `await` nên điều kiện là một Promise, mà object nào cũng truthy. Mọi người dùng đều bị coi là bị khoá. JavaScript không báo lỗi gì, nên đây là lỗi phải nhìn ra khi đọc code. TypeScript với luật của ESLint bắt được."
       }
     ]
   },
@@ -460,6 +640,28 @@ declare function getOrders(id: string): Promise<unknown[]>;`
     ],
     sections: [
       {
+        h: "Tách code ra nhiều file bằng export và import",
+        p: [
+          "Mỗi file là một module: biến và hàm khai báo trong file chỉ nhìn thấy trong file đó. Muốn file khác dùng được thì `export`, và bên kia `import`.",
+          "Có hai kiểu. Export có tên: một file có bao nhiêu cũng được, bên import phải ghi đúng tên trong `{ }`. Export default: mỗi file một cái, bên import đặt tên gì cũng được. Nên ưu tiên export có tên: gõ sai tên là báo lỗi ngay, và đổi tên trong cả dự án dễ hơn. Tạo hai file dưới đây cạnh nhau rồi chạy `node main.mjs`."
+        ],
+        code: {
+          lang: "javascript",
+          file: "price.mjs và main.mjs",
+          src: `// ----- price.mjs -----
+export const VAT = 0.08;
+export function withVat(amount) { return Math.round(amount * (1 + VAT)); }
+export default function format(amount) { return amount.toLocaleString("vi-VN") + " đ"; }
+
+// ----- main.mjs -----
+import format, { withVat, VAT as thue } from "./price.mjs"; // default đứng ngoài { }, as để đổi tên
+import * as price from "./price.mjs";                        // gom mọi thứ vào một object
+
+console.log(format(withVat(100_000))); // 108.000 đ
+console.log(thue, price.VAT);          // 0.08 0.08`
+        }
+      },
+      {
         h: "CommonJS và ESM khác nhau ở đâu",
         p: [
           "CommonJS (CJS) là hệ module gốc của Node: `require()` và `module.exports`. `require` chạy đồng bộ, được gọi ở bất cứ đâu, và trả về object `module.exports` (được cache sau lần nạp đầu). Khi bạn destructure `const { count } = require('./x')`, bạn nhận bản sao giá trị tại thời điểm đó; module gốc gán lại biến sau này thì bạn không thấy.",
@@ -468,37 +670,58 @@ declare function getOrders(id: string): Promise<unknown[]>;`
         list: [
           "Node coi file là ESM khi có đuôi `.mjs`, hoặc đuôi `.js` và `package.json` có `\"type\": \"module\"`.",
           "Trong ESM không có `__dirname`; dùng `import.meta.dirname` (Node 20.11+) hoặc `import.meta.url`.",
-          "Trong ESM, đường dẫn import tương đối phải có đuôi file, ví dụ `./user.js`.",
+          "Trong ESM, đường dẫn import tương đối phải có đuôi file, ví dụ `./user.js`. Tên không có `./` như `zod` là gói trong `node_modules`, còn `node:fs` là module có sẵn của Node.",
           "Node hiện đại (20.19+, 22.12+ và các bản mới hơn) cho phép `require()` một module ESM đồng bộ mà không cần cờ, miễn module đó (và các module nó import) không dùng top-level await."
         ]
       },
       {
         h: "Import động",
         p: [
-          "`import()` là một biểu thức trả về Promise, dùng được cả trong CJS lẫn ESM. Nó cho phép nạp module khi thật sự cần, ví dụ chỉ nạp thư viện xuất PDF nặng khi người dùng gọi endpoint xuất báo cáo, giúp khởi động server nhanh hơn. Nó cũng là cách CJS nạp một module ESM có top-level await."
+          "`import()` là một biểu thức trả về Promise, dùng được cả trong CJS lẫn ESM. Nó nạp module khi thật sự cần. Ví dụ chỉ nạp phần nén file khi người dùng bấm xuất báo cáo, nhờ vậy chương trình khởi động nhanh hơn. Nó cũng là cách CJS nạp một module ESM có top-level await."
         ],
         code: {
-          lang: "typescript", file: "src/report.ts",
-          src: `// package.json: { "type": "module" }
-import { readFile } from "node:fs/promises";
-import { formatDate } from "./utils/date.js"; // ESM cần đuôi file
+          lang: "javascript",
+          file: "report.mjs",
+          src: `import { readFile, writeFile } from "node:fs/promises";
 
-export async function exportReport(format: "pdf" | "csv") {
-  if (format === "pdf") {
-    // Chỉ nạp khi cần
-    const { renderPdf } = await import("./renderers/pdf.js");
-    return renderPdf();
-  }
-  const template = await readFile(new URL("./tpl.csv", import.meta.url), "utf8");
-  return template + formatDate(new Date());
-}`
+async function exportReport(rows, zip) {
+  const csv = rows.map((r) => r.join(",")).join("\\n");
+  if (!zip) return Buffer.from(csv);
+  const { gzipSync } = await import("node:zlib"); // chỉ nạp khi cần nén
+  return gzipSync(csv);
+}
+
+const rows = [["id", "total"], ["a", 120], ["b", 80]];
+await writeFile("report.csv", await exportReport(rows, false));
+console.log(await readFile("report.csv", "utf8"));       // id,total ... b,80
+console.log((await exportReport(rows, true)).length > 0); // true
+
+console.log(import.meta.dirname);  // thư mục chứa file này, thay cho __dirname`
+        }
+      },
+      {
+        h: "Ghi đuôi .js hay .ts khi viết TypeScript?",
+        p: [
+          "Câu này làm nhiều người mất cả buổi. Node không tự đổi đuôi: import ghi gì thì nó tìm đúng file đó. Nên đuôi đúng phụ thuộc vào file nào thật sự được chạy.",
+          "Quy ước của khóa: dự án build rồi mới chạy (mọi dự án NestJS từ chương 03) ghi đuôi `.js`, vì lúc chạy trong `dist` chỉ có file `.js`. Dự án chạy thẳng `node src/main.ts` như ở chương này ghi đuôi `.ts`, và bật `rewriteRelativeImportExtensions` trong tsconfig để `tsc` đổi thành `.js` khi build. Đừng trộn hai cách trong một dự án."
+        ],
+        code: {
+          lang: "text",
+          file: "ERR_MODULE_NOT_FOUND và cách đọc",
+          src: `src/main.ts:  import { formatDate } from "./date.js";   // trong src chỉ có date.ts
+
+$ node src/main.ts
+Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/app/src/date.js' imported from /app/src/main.ts
+
+Đọc: Node tìm đúng file src/date.js và không thấy.
+Sửa: ghi "./date.ts" (chạy thẳng), hoặc build bằng tsc rồi chạy node dist/main.js.`
         }
       },
       {
         h: "Tree-shaking",
         p: [
-          "Tree-shaking là việc bundler (Vite, esbuild, Rollup, webpack) loại bỏ code được export nhưng không ai import. Nó chỉ hoạt động tốt với ESM vì import/export là tĩnh, bundler biết chắc phần nào không dùng. Với CJS, `require` có thể nằm trong `if` hoặc nhận tên động, nên bundler thường phải giữ lại toàn bộ.",
-          "Ở frontend, tree-shaking giảm kích thước bundle trực tiếp. Ở backend, bạn ít bundle hơn, nhưng vẫn có lợi khi build serverless function hoặc CLI. Để tree-shaking hiệu quả: dùng named export, tránh side effect ở cấp module, và khai báo `\"sideEffects\": false` trong package.json của thư viện nếu đúng như vậy."
+          "Bundler là công cụ gộp nhiều file thành ít file để trình duyệt tải (Vite, esbuild, webpack). Tree-shaking là việc bundler loại bỏ code được export nhưng không ai import. Nó chỉ hoạt động tốt với ESM vì import/export là tĩnh, bundler biết chắc phần nào không dùng. Với CJS, `require` có thể nằm trong `if` hoặc nhận tên động, nên bundler thường phải giữ lại toàn bộ.",
+          "Ở frontend, tree-shaking giảm trực tiếp số KB người dùng phải tải (chương 02 dùng Vite sẽ gặp lại). Ở backend bạn ít đóng gói kiểu này hơn. Để nó hiệu quả: dùng export có tên, và đừng để file tự làm gì đó (ghi file, mở kết nối) ngay khi được import."
         ]
       }
     ],
@@ -509,28 +732,29 @@ export async function exportReport(format: "pdf" | "csv") {
       "Tree-shaking dựa vào tính tĩnh của ESM và việc module không có side effect."
     ],
     pitfalls: [
-      "Viết `import x from './x'` thiếu đuôi trong ESM của Node, gặp `ERR_MODULE_NOT_FOUND`. Thêm `.js` (kể cả khi file nguồn là `.ts` và biên dịch bằng tsc).",
-      "Dùng `__dirname` trong ESM. Thay bằng `import.meta.dirname`.",
-      "Trộn lẫn CJS và ESM trong cùng dự án mà không cấu hình rõ, dẫn đến lỗi `require is not defined` hoặc import default sai."
+      "Viết `import x from './x'` thiếu đuôi trong ESM của Node, gặp `ERR_MODULE_NOT_FOUND`. Ghi đúng đuôi của file sẽ được chạy: `.js` nếu build trước, `.ts` nếu chạy thẳng.",
+      "Dùng `__dirname` hoặc `require` trong ESM: `ReferenceError: require is not defined in ES module scope`. Thay bằng `import.meta.dirname` và `import`.",
+      "Import default một module chỉ có export có tên: `SyntaxError: The requested module './x.js' does not provide an export named 'default'`. Thêm `{ }` quanh tên.",
+      "Đọc file mẫu bằng đường dẫn cạnh file code rồi build bằng `tsc`. `tsc` chỉ chép kết quả biên dịch, không chép file `.csv`, `.sql`, nên bản trong `dist` báo ENOENT. Thêm bước copy vào script build."
     ],
     quiz: [
       {
-        q: "Vì sao tree-shaking hoạt động tốt với ESM hơn CommonJS?",
-        options: ["ESM được V8 biên dịch trước nên chạy nhanh hơn", "Import/export của ESM là tĩnh nên bundler phân tích được trước khi chạy", "CommonJS không có cách nào export nhiều hàm từ một file", "ESM tự nén và minify code khi Node nạp module"],
+        q: "Một thư viện viết bằng CommonJS khiến bundler giữ lại cả những hàm không dùng tới. Lý do là gì?",
+        options: ["`require` chạy đồng bộ nên bundler không đủ thời gian phân tích", "`require` gọi được với tên động, nên không biết chắc cái gì thừa", "CommonJS không cho một file export nhiều hàm cùng lúc", "CommonJS lưu mọi module vào cache nên không xoá được"],
         answer: 1,
-        explain: "Cấu trúc import/export tĩnh cho phép bundler xác định code không dùng. `require` có thể được gọi động nên khó phân tích. Tốc độ chạy và nén không liên quan."
+        explain: "Bundler chỉ dám bỏ code khi biết chắc không ai dùng. `import`/`export` là tĩnh nên biết được trước khi chạy; `require` có thể nằm trong `if` hoặc nhận tên tính lúc chạy. Chuyện đồng bộ và cache là đúng về CommonJS nhưng không phải lý do."
       },
       {
-        q: "Node coi file `server.js` là ESM khi nào?",
-        options: ["Luôn luôn", "Khi `package.json` gần nhất có `\"type\": \"module\"`", "Khi file có dòng `use strict`", "Khi chạy bằng `node --watch`"],
+        q: "Bạn chạy `node server.js`, trong file có `import express from 'express'`, và gặp lỗi `Cannot use import statement outside a module` trên một máy Node đời cũ. Sửa gọn nhất là gì?",
+        options: ["Đổi mọi `import` trong file thành `await import()`", "Thêm `\"type\": \"module\"` vào package.json", "Thêm dòng `'use strict'` vào đầu mỗi file", "Chạy lại bằng `node --watch server.js`"],
         answer: 1,
-        explain: "Với đuôi `.js`, Node dựa vào trường `type` trong package.json gần nhất. Nếu thiếu trường này, Node coi là CommonJS; các bản mới (22.7+, 20.19+) có thêm cơ chế tự phát hiện cú pháp ESM, nhưng vẫn nên khai báo `type` tường minh để khỏi phụ thuộc vào việc đoán."
+        explain: "Với đuôi `.js`, Node dựa vào trường `type` của package.json gần nhất. Thiếu trường này thì Node cũ coi là CommonJS; Node 22.7+ có tự đoán theo cú pháp, nhưng vẫn nên khai báo rõ. `'use strict'` không đổi hệ module, còn `await import()` ở cấp ngoài cùng cũng cần ESM."
       },
       {
-        q: "Lợi ích chính của `await import('./heavy.js')` trong một endpoint ít dùng là gì?",
-        options: ["Module chỉ được nạp khi cần, giảm thời gian khởi động", "Module được chạy trên một worker thread riêng", "Lỗi trong module không thể làm crash process", "Module được cache trên đĩa cho lần khởi động sau"],
+        q: "Thư viện xuất PDF mất 800 ms để nạp, mà chỉ 1% lượt dùng cần tới. Đặt `await import('./pdf.js')` trong hàm xuất PDF thì được gì?",
+        options: ["Khởi động nhanh hơn, và lần xuất đầu tiên chậm thêm", "Phần PDF chạy trên luồng riêng, không chặn việc khác", "Lỗi trong `pdf.js` không bao giờ làm sập tiến trình", "Mỗi lần xuất đều nạp lại, nên luôn dùng bản mới nhất"],
         answer: 0,
-        explain: "Import động trì hoãn việc nạp tới khi thật sự cần. Nó không tạo thread mới và không ngăn lỗi. Module được cache trong bộ nhớ của process, không phải trên đĩa."
+        explain: "Import động dời 800 ms từ lúc khởi động sang lần đầu tiên cần tới. Những lần sau lấy từ cache trong bộ nhớ nên không nạp lại. Nó không tạo luồng mới và không ngăn được lỗi."
       }
     ]
   },
@@ -544,35 +768,48 @@ export async function exportReport(format: "pdf" | "csv") {
         h: "Vì sao tránh mutate state",
         p: [
           "Mutate nghĩa là sửa trực tiếp object hoặc mảng đang có, ví dụ `arr.push(x)` hay `user.role = 'admin'`. Vì object được truyền theo tham chiếu, mọi nơi đang giữ tham chiếu đó đều thấy thay đổi, kể cả nơi bạn không ngờ tới.",
-          "Code bất biến (immutable) tạo object mới thay vì sửa object cũ. Lợi ích: hàm dễ đoán và dễ test, so sánh thay đổi chỉ cần `===`, tránh bug do chia sẻ state giữa các request. React, Redux và nhiều thư viện dựa hoàn toàn vào quy ước này."
+          "Code bất biến (immutable) tạo object mới thay vì sửa object cũ. Lợi ích: hàm dễ đoán và dễ test, muốn biết có thay đổi không chỉ cần so `===`. React (chương 02) dựa hoàn toàn vào quy ước này."
         ]
       },
       {
-        h: "map, filter, reduce và các method không mutate",
+        h: "Cần gì thì dùng gì",
         p: [
-          "`map` biến đổi từng phần tử, `filter` giữ lại phần tử thỏa điều kiện, `reduce` gộp mảng thành một giá trị. Cả ba trả về kết quả mới và không đổi mảng gốc. Kết hợp chúng giúp code xử lý dữ liệu đọc như một chuỗi bước rõ ràng.",
+          "Ở phần nhập môn bạn đã tự viết `filter` và `find` bằng vòng lặp. Từ đây dùng hàm có sẵn: người đọc thấy tên hàm là biết ý định. Các hàm dưới đây không đổi mảng gốc.",
           "Cẩn thận: `sort`, `reverse`, `splice` mutate mảng gốc. Từ ES2023 đã có bản bất biến tương ứng là `toSorted`, `toReversed`, `toSpliced` và `with(index, value)`, dùng được trên Node 20+."
         ],
         code: {
-          lang: "typescript", file: "src/orders.ts",
-          src: `type Order = { id: string; status: "paid" | "pending"; total: number };
-
-const orders: Order[] = [
-  { id: "a", status: "paid", total: 120 },
-  { id: "b", status: "pending", total: 80 },
-  { id: "c", status: "paid", total: 50 },
+          lang: "javascript",
+          file: "orders.mjs",
+          src: `const orders = [
+  { id: "a", customer: "An", status: "paid", total: 120, tags: ["gấp"] },
+  { id: "b", customer: "Bình", status: "pending", total: 80, tags: [] },
+  { id: "c", customer: "An", status: "paid", total: 50, tags: ["quà", "gấp"] },
 ];
 
-const paidRevenue = orders
-  .filter((o) => o.status === "paid")
-  .reduce((sum, o) => sum + o.total, 0);            // 170
+const paid = orders.filter((o) => o.status === "paid");
+console.log(paid.reduce((sum, o) => sum + o.total, 0));    // 170
+console.log(orders.find((o) => o.id === "x"));             // undefined
+console.log(orders.some((o) => o.total > 100), orders.every((o) => o.total > 100)); // true false
+console.log([...new Set(orders.flatMap((o) => o.tags))]);  // [ 'gấp', 'quà' ]
 
 const byTotal = orders.toSorted((a, b) => b.total - a.total); // không đổi orders
-const updated = orders.map((o) =>
-  o.id === "b" ? { ...o, status: "paid" as const } : o,
-);
-console.log(paidRevenue, byTotal[0].id, orders[1].status); // 170 "a" "pending"`
-        }
+const updated = orders.map((o) => (o.id === "b" ? { ...o, status: "paid" } : o));
+console.log(byTotal[0].id, updated[1].status, orders[1].status); // a paid pending
+
+const user = { id: 1, email: "an@x.vn", passwordHash: "$argon2..." };
+const { passwordHash, ...safe } = user;
+console.log(safe);                                         // { id: 1, email: 'an@x.vn' }
+
+const prices = { ao: 100, quan: 200 };
+console.log(Object.fromEntries(Object.entries(prices).map(([k, v]) => [k, v * 2]))); // { ao: 200, quan: 400 }`
+        },
+        list: [
+          "Biến đổi từng phần tử: `map`. Giữ phần tử thoả điều kiện: `filter`. Vừa đổi vừa trải phẳng: `flatMap`.",
+          "Lấy phần tử đầu tiên thoả điều kiện: `find` (không có thì `undefined`). Có ít nhất một: `some`. Tất cả đều thoả: `every`.",
+          "Gộp cả mảng thành một giá trị: `reduce`. Nếu thân `reduce` dài quá hai dòng, viết `for...of` cho dễ đọc.",
+          "Duyệt object: `Object.entries(o)` ra mảng cặp `[khoá, giá trị]`; `Object.fromEntries` làm ngược lại.",
+          "Bỏ một trường khỏi object: `const { passwordHash, ...safe } = user`. `safe` là object mới gồm mọi trường còn lại."
+        ]
       },
       {
         h: "Spread là sao chép nông, structuredClone là sao chép sâu",
@@ -581,7 +818,8 @@ console.log(paidRevenue, byTotal[0].id, orders[1].status); // 170 "a" "pending"`
           "`structuredClone(value)` (có sẵn từ Node 17) tạo bản sao sâu, hỗ trợ `Date`, `Map`, `Set` và tham chiếu vòng. Nó không sao chép được function và class instance sẽ mất prototype. Cách cũ `JSON.parse(JSON.stringify(x))` làm mất `Date`, `undefined` và `Map`, nên hãy tránh."
         ],
         code: {
-          lang: "typescript", file: "src/clone.ts",
+          lang: "javascript",
+          file: "clone.mjs",
           src: `const state = { user: { name: "An", tags: ["admin"] }, at: new Date() };
 
 const shallow = { ...state };
@@ -602,28 +840,530 @@ console.log(state.user.tags, deep.at instanceof Date); // ["admin"] true`
       "`structuredClone` sao chép sâu và giữ được Date, Map, Set."
     ],
     pitfalls: [
-      "Gọi `arr.sort()` trên mảng nhận từ tham số rồi làm thay đổi dữ liệu của hàm gọi. Dùng `toSorted()` hoặc sao chép trước.",
-      "Tưởng `{ ...obj }` là deep copy rồi sửa object lồng. Dùng spread từng tầng hoặc `structuredClone`.",
-      "Dùng `reduce` cho mọi thứ, tạo code khó đọc. Nếu chỉ cần lọc hoặc biến đổi, `filter`/`map` hoặc vòng `for...of` rõ ràng hơn."
+      "Gọi `arr.sort()` trên mảng nhận từ tham số. Triệu chứng: danh sách ở màn hình khác tự đổi thứ tự. Dùng `toSorted()`.",
+      "Tưởng `{ ...obj }` là sao chép sâu rồi sửa object lồng. Bản gốc đổi theo, thường lộ ra ở lần chạy thứ hai. Spread từng tầng hoặc `structuredClone`.",
+      "`find` không thấy trả `undefined`, rồi đọc thuộc tính ngay sau đó: `Cannot read properties of undefined`. Kiểm tra trước khi dùng.",
+      "`reduce` không có giá trị khởi đầu trên mảng rỗng: `TypeError: Reduce of empty array with no initial value`. Luôn truyền tham số thứ hai."
     ],
     quiz: [
       {
-        q: "Method nào mutate mảng gốc?",
-        options: ["`map`", "`toSorted`", "`sort`", "`filter`"],
+        q: "Hàm `latest(orders)` trả `orders.sort((a, b) => b.at - a.at)[0]`. Kết quả đúng, nhưng màn hình danh sách đơn bị đảo lộn. Vì sao?",
+        options: ["`sort` trả mảng mới, nên màn hình đọc nhầm bản cũ", "`sort` sắp xếp ngay trên mảng được truyền vào", "`[0]` lấy phần tử ra khỏi mảng ban đầu", "Hàm so sánh trả số âm nên mảng bị đảo ngược"],
+        answer: 1,
+        explain: "`sort` đổi thẳng mảng gốc, mà màn hình đang giữ tham chiếu tới chính mảng đó. Dùng `toSorted` thì hết. `[0]` chỉ đọc, không lấy ra; đó là việc của `shift`."
+      },
+      {
+        q: "Sau `const b = { ...a }`, bạn chạy `b.address.city = 'Huế'` và `b.name = 'Bình'`. `a` thay đổi thế nào?",
+        options: ["Không đổi gì, vì spread đã tạo object mới hoàn toàn", "Chỉ `a.address.city` đổi, `a.name` giữ nguyên", "Cả `a.name` và `a.address.city` đều đổi theo `b`", "Chỉ `a.name` đổi, vì nó nằm ở tầng ngoài cùng"],
+        answer: 1,
+        explain: "Spread sao chép một tầng. `name` là chuỗi nên `b` có bản riêng; `address` là object nên cả hai cùng trỏ vào một chỗ. Cần `structuredClone` hoặc spread cả tầng `address`."
+      },
+      {
+        q: "Bạn sao chép `{ at: new Date(), tags: new Set(['a']) }` bằng `JSON.parse(JSON.stringify(x))`. Nhận được gì?",
+        options: ["Bản sao đầy đủ, giống hệt `structuredClone`", "`at` thành chuỗi, `tags` thành object rỗng", "`at` vẫn là Date, chỉ `tags` thành mảng", "Ném `TypeError` vì JSON không nhận `Set`"],
+        answer: 1,
+        explain: "JSON không có kiểu Date và Set: Date thành chuỗi ISO, Set thành `{}`. Không có lỗi nào nên rất dễ bỏ sót, chỉ hỏng khi gọi `at.getTime()`. `structuredClone` giữ được cả hai."
+      }
+    ]
+  },
+
+  "p01.m0.t7": {
+    videos: [
+      { id: "oYbldfGTJ1o", title: "Hướng dẫn sử dụng debugger, fix bug Siêu Nhanh Siêu Hiệu Quả (Có demo)", channel: "Phạm Huy Hoàng", lang: "vi", minutes: 9, embed: true },
+      { id: "2oFKNL7vYV8", title: "Getting started with Node.js debugging in VS Code", channel: "Visual Studio Code", lang: "en", minutes: 8, embed: true }
+    ],
+    sections: [
+      {
+        h: "Debug là kỹ năng, không phải may mắn",
+        p: [
+          "Người mới thường sửa lỗi bằng cách đoán rồi thử. Cách nhanh hơn là thu hẹp dần: mỗi lần kiểm tra loại bỏ được một nửa khả năng.",
+          "Quy trình: (1) tái hiện được lỗi, (2) đọc kỹ thông báo và stack trace, (3) thu hẹp bằng breakpoint hoặc log, (4) sửa đúng một chỗ, (5) viết test để lỗi không quay lại. Bỏ bước 1 thì bạn không bao giờ biết mình đã sửa xong hay chưa.",
+          "Chép chương trình dưới đây vào `ship.mjs` rồi chạy. Nó in được một dòng rồi hỏng. Hai phần sau sẽ lần ra vì sao."
+        ],
+        code: {
+          lang: "javascript",
+          file: "ship.mjs",
+          src: `const customers = [
+  { id: "c1", name: "An", address: { city: "Huế" } },
+  { id: "c2", name: "Bình" },
+];
+const orders = [
+  { id: "o1", customerId: "c1", weight: 2 },
+  { id: "o2", customerId: "c2", weight: 1 },
+  { id: "o3", customerId: "c1", weight: 5 },
+];
+
+function findAddress(customerId) {
+  const c = customers.find((x) => x.id === customerId);
+  return c.address ?? null;
+}
+
+function zoneOf(address) {
+  return address.city === "Huế" ? "gần" : "xa";
+}
+
+function shippingFee(order) {
+  const address = findAddress(order.customerId);
+  const base = zoneOf(address) === "gần" ? 15_000 : 30_000;
+  return base + order.weight * 5_000;
+}
+
+for (const o of orders) console.log(o.id, shippingFee(o));`
+        }
+      },
+      {
+        h: "Đọc stack trace: chỗ nổ và chỗ sinh ra lỗi",
+        p: [
+          "Stack trace liệt kê chuỗi hàm đang được gọi lúc lỗi xảy ra. Dòng trên cùng là nơi lỗi nổ, dòng dưới là nơi gọi nó. Đọc tên lỗi và thông báo trước, rồi tìm dòng đầu tiên thuộc code của bạn, bỏ qua `node:internal` và `node_modules`.",
+          "Ở đây lỗi nổ tại `zoneOf`, nhưng `zoneOf` không sai: nó nhận phải `null`. Câu cần hỏi là `null` từ đâu ra. Đi ngược xuống `shippingFee`, thấy `address` lấy từ `findAddress`, và `findAddress` trả `null` khi khách chưa có địa chỉ. Đó mới là chỗ phải quyết định: báo lỗi rõ ràng cho đơn này, hay tính phí mặc định.",
+          "Thêm `if (!address) return \"xa\"` vào `zoneOf` làm lỗi biến mất nhưng tính tiền sai trong im lặng. Sửa ở chỗ nổ mà không hiểu nguyên nhân là cách một lỗi nhỏ thành lỗi mất tiền."
+        ],
+        code: {
+          lang: "text",
+          file: "stack trace (rút gọn đường dẫn)",
+          src: `o1 25000
+ship.mjs:17
+  return address.city === "Huế" ? "gần" : "xa";
+                 ^
+TypeError: Cannot read properties of null (reading 'city')
+    at zoneOf (ship.mjs:17:18)          <- nơi nổ
+    at shippingFee (ship.mjs:22:16)     <- nơi truyền null vào
+    at ship.mjs:26:43
+    at ModuleJob.run (node:internal/modules/esm/module_job:439:25)   <- của Node, bỏ qua`
+        }
+      },
+      {
+        h: "Dùng debugger thay vì console.log tràn lan",
+        p: [
+          "Breakpoint dừng chương trình tại một dòng để xem giá trị mọi biến, rồi chạy từng bước. Trong VS Code: mở `ship.mjs`, bấm vào lề trái cạnh số dòng 21 để đặt chấm đỏ, mở lệnh \"JavaScript Debug Terminal\" (Ctrl+Shift+P rồi gõ tên đó), chạy `node ship.mjs`. Chương trình dừng ở mỗi đơn hàng; khung bên trái cho thấy `order`, bấm F10 để chạy một dòng và xem `address` nhận giá trị gì.",
+          "Lỗi chỉ xảy ra ở một phần tử giữa hàng nghìn? Bấm chuột phải vào chấm đỏ, chọn điều kiện, gõ `order.id === \"o2\"`. Chương trình chỉ dừng khi tới đúng đơn đó.",
+          "Không có VS Code thì dùng `node --inspect-brk`: Node mở cổng debug ở 127.0.0.1:9229 và dừng ngay dòng đầu; mở `chrome://inspect` trong Chrome để gắn vào. Không bao giờ mở cổng này ra địa chỉ công khai (`--inspect=0.0.0.0`), vì ai kết nối được cũng chạy được code tuỳ ý trên máy bạn.",
+          "Chạy thẳng file `.ts` bằng Node thì số dòng đã đúng sẵn, không cần cờ nào."
+        ],
+        code: {
+          lang: "bash",
+          file: "terminal",
+          src: `# Dừng ở dòng đầu, gắn Chrome DevTools qua chrome://inspect
+node --inspect-brk ship.mjs
+
+# In stack trace đầy đủ hơn khi 10 dòng mặc định chưa đủ
+node --stack-trace-limit=50 ship.mjs
+
+# Code TypeScript đã build bằng tsc (cần "sourceMap": true trong tsconfig):
+# cờ này đổi số dòng trong dist/*.js về đúng dòng của file .ts
+node --enable-source-maps dist/main.js`
+        }
+      },
+      {
+        h: "Chiến thuật khi bế tắc",
+        p: [
+          "Thu nhỏ bài toán: bỏ bớt code và dữ liệu cho tới khi còn đoạn ngắn nhất vẫn gây lỗi. Với `ship.mjs`, chỉ cần một khách và một đơn. Nếu lỗi mới xuất hiện sau một loạt commit, dùng `git bisect` (chương 00, phần Git) để tìm commit gây lỗi bằng cách chia đôi.",
+          "Khi hỏi người khác hoặc tra cứu, hãy đưa thông báo lỗi nguyên văn, phiên bản công cụ, đoạn code tối thiểu tái hiện lỗi và những gì bạn đã thử. Câu hỏi rõ ràng thường tự dẫn bạn tới lời giải."
+        ]
+      }
+    ],
+    summary: [
+      "Tái hiện được lỗi trước, rồi mới sửa.",
+      "Trong stack trace, dòng đầu tiên thuộc code của bạn là nơi nổ; nguyên nhân thường nằm ở hàm đã tạo ra giá trị xấu trước đó.",
+      "Dùng breakpoint (có điều kiện nếu dữ liệu nhiều) để xem giá trị thay vì đoán.",
+      "`--enable-source-maps` cần cho code TypeScript đã build; chạy thẳng `.ts` thì không.",
+      "Viết test cho lỗi vừa sửa để nó không quay lại."
+    ],
+    pitfalls: [
+      "Thêm `?.` hoặc `if` ở chỗ nổ cho hết lỗi. Triệu chứng về sau: số liệu sai mà không có lỗi nào. Tìm xem giá trị xấu sinh ra ở đâu.",
+      "Sửa ba chỗ cùng lúc. Hết lỗi nhưng không biết chỗ nào có tác dụng, và hai chỗ kia thành rác hoặc lỗi mới.",
+      "Chỉ đọc dòng cuối của stack trace, vốn là code nội bộ của Node hoặc thư viện.",
+      "Mở cổng debug `--inspect=0.0.0.0` trên server. Bất kỳ ai tới được cổng đó đều chiếm được máy."
+    ],
+    quiz: [
+      {
+        q: "Stack trace có dòng trên cùng trong `node_modules/pg/client.js`, dòng thứ hai trong `src/orders/repo.js`, dòng thứ ba trong `src/main.js`. Bắt đầu xem từ đâu?",
+        options: ["`node_modules/pg/client.js`, vì lỗi nổ ở đó", "`src/orders/repo.js`, xem đã truyền gì vào thư viện", "`src/main.js`, vì đó là nơi chương trình bắt đầu", "Cài lại gói `pg`, vì lỗi nằm trong thư viện"],
+        answer: 1,
+        explain: "Dòng đầu tiên thuộc code của bạn cho biết bạn đã đưa gì cho thư viện. Thư viện nhiều người dùng hiếm khi sai; nó nổ vì nhận giá trị lạ. `main.js` cách chỗ hỏng xa hơn, chỉ xem khi `repo.js` cũng chỉ chuyển tiếp giá trị."
+      },
+      {
+        q: "Lỗi `Cannot read properties of null (reading 'city')` nổ trong `zoneOf`. Đồng nghiệp sửa thành `address?.city` và lỗi hết. Rủi ro lớn nhất là gì?",
+        options: ["`?.` làm hàm chạy chậm hơn khi có nhiều đơn hàng", "Đơn thiếu địa chỉ bị tính phí sai mà không ai biết", "`?.` không dùng được với giá trị `null`, chỉ `undefined`", "Lỗi sẽ nổ lại ở `zoneOf` vào lần chạy tiếp theo"],
+        answer: 1,
+        explain: "`address?.city` cho `undefined`, so với `'Huế'` là sai nên đơn bị tính phí vùng xa. Chương trình im lặng và số tiền sai. `?.` nhận cả `null` lẫn `undefined`, nên đúng là lỗi sẽ không nổ lại, và đó chính là vấn đề."
+      },
+      {
+        q: "Lỗi mới xuất hiện sau 40 commit và bạn không biết commit nào gây ra. Bạn có một lệnh test tái hiện được lỗi. Cách nhanh nhất là gì?",
+        options: ["Revert lần lượt từng commit, bắt đầu từ mới nhất", "Đọc diff của cả 40 commit rồi khoanh vùng nghi vấn", "Chạy `git bisect` với lệnh test đó, khoảng 6 lần thử", "Tạo nhánh mới từ bản cũ rồi viết lại tính năng"],
         answer: 2,
-        explain: "`sort` sắp xếp ngay trên mảng gốc. `map`, `filter` và `toSorted` đều trả về mảng mới."
+        explain: "Mỗi lần thử loại một nửa số commit: 40, 20, 10, 5, 3, 2, 1. Khoảng 6 lần là xong, và `git bisect run` tự chạy test giúp bạn. Revert từng cái có thể mất tới 40 lần; đọc diff dễ bỏ sót vì lỗi thường nằm ở chỗ trông vô hại."
+      }
+    ]
+  },
+
+  "p01.m0.t8": {
+    sections: [
+      {
+        h: "package.json: giấy khai sinh của dự án",
+        p: [
+          "Tới giờ bạn chạy từng file lẻ. Một dự án thật cần ba thứ: danh sách thư viện của người khác mà bạn dùng, phiên bản chính xác của chúng, và các lệnh để chạy, build, test. Cả ba nằm trong `package.json`.",
+          "`npm` là công cụ đi kèm Node để tải thư viện từ npmjs.com. Làm theo các lệnh dưới đây trong một thư mục trống. `npm init -y` tạo `package.json` mặc định; bản npm mới ghi `\"type\": \"commonjs\"`, nên ta đổi sang `module` để dùng `import`."
+        ],
+        code: {
+          lang: "bash",
+          file: "terminal",
+          src: `mkdir shop-tools && cd shop-tools
+npm init -y
+npm pkg set type=module          # dùng import/export trong file .js và .ts
+
+npm i zod                        # thư viện cần khi chạy   -> dependencies
+npm i -D typescript@~6.0.2 @types/node@24   # chỉ cần lúc viết code -> devDependencies
+
+ls                               # node_modules  package.json  package-lock.json`
+        }
       },
       {
-        q: "Sau `const b = { ...a }`, sửa `b.address.city` thì sao?",
-        options: ["Chỉ `b` đổi vì spread đã sao chép mọi tầng", "`a.address.city` cũng đổi vì `address` là tham chiếu chung", "Ném TypeError vì object tạo bằng spread bị đóng băng", "`b.address` được tạo lại nên cả hai không đổi"],
-        answer: 1,
-        explain: "Spread là sao chép nông: thuộc tính `address` của hai object cùng trỏ vào một object. Cần `structuredClone` hoặc spread cả tầng `address`."
+        h: "dependencies, devDependencies và lockfile",
+        p: [
+          "`dependencies` là thứ chương trình cần lúc chạy. `devDependencies` (cờ `-D`) là công cụ cho người viết code: TypeScript, công cụ test. Khi đưa lên server, `npm ci --omit=dev` bỏ qua nhóm thứ hai nên thư mục nhỏ hơn và ít thứ để bị tấn công hơn.",
+          "`package.json` ghi khoảng phiên bản chấp nhận được, ví dụ `^4.1.0`. `package-lock.json` ghi chính xác bản nào đã cài. Commit cả hai file vào Git; không commit `node_modules`. Máy khác và CI cài bằng `npm ci`: nó làm đúng theo lockfile và báo lỗi nếu hai file lệch nhau."
+        ],
+        list: [
+          "`^4.1.0`: nhận mọi bản 4.x từ 4.1.0 trở lên. `~6.0.2`: chỉ nhận 6.0.x từ 6.0.2. `6.0.2`: đúng bản đó.",
+          "`npm i tên-gói`: cài và ghi vào package.json. `npm uninstall tên-gói`: gỡ.",
+          "`npm outdated`: xem gói nào có bản mới. `npm audit`: xem gói nào có lỗ hổng đã biết.",
+          "Trước khi cài một gói lạ, xem tên có đúng từng chữ không, số lượt tải mỗi tuần và lần cập nhật gần nhất. Gói giả tên gần giống gói nổi tiếng là cách tấn công có thật."
+        ]
       },
       {
-        q: "Hạn chế nào của `JSON.parse(JSON.stringify(x))` mà `structuredClone` khắc phục được?",
-        options: ["Làm mất ký tự Unicode trong chuỗi", "Biến `Date` thành chuỗi, `Map`/`Set` thành `{}`", "Làm tròn số thực về số nguyên", "Trả về Promise nên phải `await`"],
+        h: "scripts và npx: đặt tên cho lệnh",
+        p: [
+          "Mục `scripts` đặt tên ngắn cho lệnh dài. `npm run typecheck` chạy lệnh tương ứng. Người mới vào dự án chỉ cần đọc mục này là biết chạy gì. Riêng `test` và `start` gọi được bằng `npm test`, `npm start`.",
+          "Trong `scripts`, tên công cụ đã cài trong dự án (như `tsc`) dùng được ngay. Ở terminal thì không, bạn phải gọi qua `npx`: `npx tsc --version`. `npx` tìm trong `node_modules` của dự án trước; không có thì hỏi để tải về chạy một lần."
+        ],
+        code: {
+          lang: "json",
+          file: "package.json",
+          src: `{
+  "name": "shop-tools",
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "start": "node src/main.ts",
+    "typecheck": "tsc --noEmit",
+    "build": "tsc"
+  },
+  "dependencies": { "zod": "^4.1.0" },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "~6.0.2"
+  }
+}`
+        }
+      },
+      {
+        h: "Chạy file TypeScript đầu tiên",
+        p: [
+          "TypeScript là JavaScript có ghi thêm kiểu dữ liệu. Phần sau dạy kỹ; ở đây chỉ cần chạy được. Node 24 chạy thẳng file `.ts`: nó xoá phần ghi kiểu rồi chạy phần còn lại, không kiểm tra kiểu đúng hay sai. Việc kiểm tra là của `tsc`.",
+          "Tạo `src/main.ts` như dưới, chạy `npm start`, rồi `npx tsc --noEmit --types node --strict src/main.ts`. Sau đó sửa `\"3\"` thay cho `3` ở lời gọi: `npm start` vẫn chạy, chỉ `tsc` báo lỗi. Nhớ điều này: chạy được không có nghĩa là kiểu đúng."
+        ],
+        code: {
+          lang: "typescript",
+          file: "src/main.ts",
+          src: `function lineTotal(price: number, qty: number): number {
+  return price * qty;
+}
+
+console.log(lineTotal(25_000, 3)); // 75000
+
+// Đổi thành lineTotal(25_000, "3"):
+//   node src/main.ts  -> vẫn in 75000, vì "3" được tự đổi sang số
+//   npx tsc ...       -> error TS2345: Argument of type 'string' is not
+//                        assignable to parameter of type 'number'.`
+        }
+      }
+    ],
+    summary: [
+      "`package.json` khai báo thư viện, khoảng phiên bản và các lệnh; `package-lock.json` ghi bản chính xác đã cài.",
+      "Thứ cần khi chạy vào `dependencies`; công cụ lúc viết code vào `devDependencies` (`npm i -D`).",
+      "Máy khác và CI cài bằng `npm ci`, không phải `npm install`.",
+      "`npm run tên` chạy script; `npx tên` chạy công cụ đã cài trong dự án.",
+      "`node file.ts` chạy được TypeScript nhưng không kiểm tra kiểu; `tsc --noEmit` mới kiểm tra."
+    ],
+    pitfalls: [
+      "Commit `node_modules`. Kho Git phình hàng trăm MB và hỏng trên hệ điều hành khác. Thêm `node_modules/` vào `.gitignore` từ đầu.",
+      "Không commit `package-lock.json`. Triệu chứng: máy bạn chạy tốt, máy khác hỏng, vì cài ra bản thư viện khác.",
+      "Cài thư viện cần lúc chạy bằng `-D`. Chạy tốt ở máy bạn, lên server báo `ERR_MODULE_NOT_FOUND` vì server bỏ qua devDependencies.",
+      "Gõ `tsc` ở terminal rồi gặp \"command not found\". Công cụ nằm trong `node_modules/.bin`; gọi bằng `npx tsc` hoặc qua `npm run`.",
+      "Tin `node src/main.ts` chạy được là code đúng kiểu. Node chỉ xoá phần ghi kiểu; thêm `npm run typecheck` vào thói quen trước khi commit."
+    ],
+    quiz: [
+      {
+        q: "Đồng nghiệp kéo code về, chạy `npm install` và API hỏng, dù máy bạn vẫn chạy tốt cùng commit đó. Kho không có `package-lock.json`. Giải thích hợp lý nhất?",
+        options: ["Máy kia cài ra bản thư viện mới hơn trong khoảng cho phép", "`npm install` không đọc `package.json` khi thiếu lockfile", "Thiếu lockfile thì devDependencies không được cài", "Node trên máy kia không chạy được code không có lockfile"],
+        answer: 0,
+        explain: "`^4.1.0` cho phép mọi bản 4.x, nên hai lần cài cách nhau vài tuần ra hai bản khác nhau. Lockfile khoá đúng bản. `npm install` vẫn đọc `package.json` và vẫn cài devDependencies khi thiếu lockfile."
+      },
+      {
+        q: "Trên server bạn chạy `npm ci --omit=dev` rồi `node dist/main.js`, và gặp `Cannot find package 'zod'`. Ở máy bạn thì chạy được. Vì sao?",
+        options: ["`npm ci` xoá `zod` vì nó không có trong lockfile", "`zod` được cài bằng `-D` nên bị bỏ qua trên server", "`dist/main.js` cần build lại trên chính server đó", "`zod` chỉ dùng được khi chạy file `.ts`, không phải `.js`"],
         answer: 1,
-        explain: "JSON không có kiểu Date, Map, Set nên chúng bị biến đổi hoặc mất. `structuredClone` giữ được các kiểu này. Chuỗi và số thì cả hai cách đều xử lý được."
+        explain: "`--omit=dev` bỏ mọi thứ trong devDependencies. `zod` kiểm tra dữ liệu lúc chạy nên phải ở `dependencies`. Nếu lockfile thiếu gói thì `npm ci` báo lỗi ngay lúc cài, không đợi tới lúc chạy."
+      },
+      {
+        q: "`node src/main.ts` in kết quả bình thường nhưng `npm run typecheck` báo lỗi TS2345. Bạn nên hiểu thế nào?",
+        options: ["`tsc` cấu hình sai, vì chương trình chạy đúng là đủ", "Node không kiểm tra kiểu, lỗi này có thể nổ với dữ liệu khác", "Phải build ra `dist` rồi chạy thì lỗi kiểu mới biến mất", "Hai lệnh dùng hai bản TypeScript nên kết quả khác nhau"],
+        answer: 1,
+        explain: "Node chỉ xoá phần ghi kiểu. Hôm nay `\"3\"` nhân được vì JavaScript tự đổi, ngày mai có chỗ cộng thì ra chuỗi ghép. Build ra `dist` không làm kiểu đúng lên. Lỗi kiểu là lời báo trước, sửa ngay rẻ hơn nhiều."
+      }
+    ]
+  },
+
+  "p01.m0.t9": {
+    sections: [
+      {
+        h: "throw và Error: báo hỏng cho người gọi",
+        p: [
+          "Khi một hàm không làm được việc nó hứa, có hai cách báo: trả về giá trị đặc biệt (`null`, `false`) hoặc ném lỗi bằng `throw`. Giá trị đặc biệt dễ bị quên kiểm tra. Lỗi được ném thì không quên được: chương trình dừng hàm hiện tại, đi ngược lên từng hàm gọi cho tới khi gặp `catch`, không ai bắt thì tiến trình thoát.",
+          "Luôn ném một `Error`, đừng ném chuỗi. `Error` có `message` cho người đọc và `stack` cho biết lỗi sinh ra ở dòng nào. Khối `finally` chạy dù thành công hay lỗi, hợp để dọn dẹp như đóng file hay trả kết nối."
+        ],
+        code: {
+          lang: "javascript",
+          file: "throw.mjs",
+          src: `function parseQty(text) {
+  const n = Number(text);
+  if (!Number.isInteger(n) || n < 1) throw new Error(\`Số lượng không hợp lệ: "\${text}"\`);
+  return n;
+}
+
+function readLine(text) {
+  try {
+    return parseQty(text);
+  } finally {
+    console.log("đã xử lý dòng", text);   // chạy trong cả hai trường hợp
+  }
+}
+
+console.log(readLine("3"));               // đã xử lý dòng 3   rồi   3
+try {
+  readLine("ba");                         // đã xử lý dòng ba
+} catch (e) {
+  console.log(e.message);                 // Số lượng không hợp lệ: "ba"
+  console.log(e.stack.split("\\n")[1]);    //     at parseQty (.../throw.mjs:3:...)
+}`
+        }
+      },
+      {
+        h: "Lớp lỗi riêng: để code phân biệt được các loại hỏng",
+        p: [
+          "Người gọi thường cần xử lý khác nhau: không tìm thấy đơn thì hiện \"không có đơn này\", database chết thì báo \"thử lại sau\" và gọi người trực. Phân biệt bằng cách so chuỗi `message` rất mong manh, vì ai đó sửa một chữ trong câu thông báo là hỏng.",
+          "Tạo lớp con của `Error` và gắn thêm `code` cố định. `instanceof` hoặc `err.code` cho biết loại lỗi. Từ chương 03, API của bạn sẽ dựa vào đúng thứ này để chọn mã trạng thái trả về."
+        ],
+        code: {
+          lang: "javascript",
+          file: "app-error.mjs",
+          src: `class AppError extends Error {
+  constructor(code, message, options) {
+    super(message, options);
+    this.name = new.target.name;   // tên lớp thật, để log ghi đúng
+    this.code = code;
+  }
+}
+class NotFoundError extends AppError {
+  constructor(what, id) { super("NOT_FOUND", \`Không tìm thấy \${what} \${id}\`); }
+}
+
+const orders = new Map([["o1", { id: "o1", total: 120_000 }]]);
+function getOrder(id) {
+  const order = orders.get(id);
+  if (!order) throw new NotFoundError("đơn hàng", id);
+  return order;
+}
+
+for (const id of ["o1", "o9"]) {
+  try {
+    console.log(getOrder(id).total);                       // 120000
+  } catch (e) {
+    if (!(e instanceof NotFoundError)) throw e;            // không phải loại mình biết: để đi tiếp
+    console.log(e.name, e.code, e.message);                // NotFoundError NOT_FOUND Không tìm thấy đơn hàng o9
+  }
+}`
+        }
+      },
+      {
+        h: "cause: bọc lỗi mà không mất dấu vết",
+        p: [
+          "Lỗi ở tầng thấp thường khó hiểu với người gọi: `Unexpected token` không cho biết file nào hỏng. Bạn bắt nó và ném lỗi mới có nghĩa hơn. Đừng vứt lỗi cũ: truyền nó vào `cause`, Node in cả hai khi ghi ra log.",
+          "Khi nào nên bắt lỗi? Chỉ khi bạn làm được một trong ba việc: xử lý xong (thử lại, dùng giá trị dự phòng có chủ ý), thêm thông tin rồi ném tiếp, hoặc đứng ở tầng ngoài cùng để báo cho người dùng và ghi log. Không thuộc ba việc này thì để lỗi đi tiếp."
+        ],
+        code: {
+          lang: "javascript",
+          file: "cause.mjs",
+          src: `function readSettings(text) {
+  try {
+    return JSON.parse(text);
+  } catch (err) {
+    throw new Error("settings.json không phải JSON hợp lệ", { cause: err });
+  }
+}
+
+try {
+  readSettings("{port: 3000}");
+} catch (e) {
+  console.log(e.message);        // settings.json không phải JSON hợp lệ
+  console.log(e.cause.message);  // Expected property name or '}' in JSON at position 1 (line 1 column 2)
+}`
+        }
+      },
+      {
+        h: "Lỗi nghiệp vụ và lỗi hệ thống",
+        p: [
+          "Lỗi nghiệp vụ là chuyện bình thường của việc kinh doanh: hết hàng, sai mật khẩu, mã giảm giá hết hạn. Người dùng cần biết rõ lý do, và bạn không cần ai dậy lúc nửa đêm. Lỗi hệ thống là hạ tầng hoặc code hỏng: mất kết nối database, đọc thuộc tính của `undefined`. Người dùng chỉ nên thấy \"có lỗi, thử lại sau\", còn chi tiết phải vào log đầy đủ.",
+          "Trộn hai loại này dẫn tới hai hậu quả: khách đọc được câu SQL trong thông báo lỗi, hoặc log ngập \"sai mật khẩu\" khiến lỗi thật bị chìm."
+        ]
+      }
+    ],
+    summary: [
+      "Ném `Error` (không ném chuỗi) khi hàm không làm được việc nó hứa; `finally` luôn chạy.",
+      "Lớp lỗi riêng có `code` giúp người gọi phân biệt bằng `instanceof` thay vì so chuỗi thông báo.",
+      "Bọc lỗi thì truyền lỗi gốc vào `cause`.",
+      "Chỉ bắt lỗi khi xử lý được, thêm được thông tin, hoặc đang ở tầng ngoài cùng.",
+      "Lỗi nghiệp vụ báo rõ cho người dùng; lỗi hệ thống giấu chi tiết với người dùng và ghi đủ vào log."
+    ],
+    pitfalls: [
+      "`catch (e) {}` để trống. Lỗi biến mất, triệu chứng hiện ra ở chỗ khác vài giờ sau và không có log nào để lần. Không xử lý được thì đừng bắt.",
+      "`catch (e) { console.log(e.message); }` rồi chạy tiếp. Log có một dòng, nhưng phần code sau đó dùng dữ liệu `undefined`. Ném lại hoặc dừng hẳn.",
+      "Ném lỗi mới mà không kèm `cause`. Log chỉ còn \"không đọc được cấu hình\", không ai biết vì thiếu file hay sai cú pháp.",
+      "So `e.message === \"Not found\"`. Ai đó dịch thông báo sang tiếng Việt là nhánh này không bao giờ chạy nữa. So `code` hoặc `instanceof`.",
+      "Đặt `return` trong `finally`. Nó nuốt luôn lỗi đang được ném, hàm trả về như không có gì xảy ra."
+    ],
+    quiz: [
+      {
+        q: "`try { await saveOrder(o); } catch (e) { console.log(e.message); } await sendReceipt(o);`. Database chết đúng lúc lưu. Khách nhận được gì?",
+        options: ["Không nhận gì, vì lỗi dừng hàm trước khi gửi", "Nhận biên lai cho một đơn không hề được lưu", "Nhận email báo lỗi, vì `catch` đã ghi lại thông báo", "Nhận biên lai sau khi `saveOrder` tự chạy lại"],
+        answer: 1,
+        explain: "`catch` đã xử lý xong lỗi (theo cách nhìn của JavaScript) nên code chạy tiếp dòng sau. Ghi log không phải là xử lý. Muốn dừng thì ném lại lỗi sau khi ghi, hoặc đừng bắt ở đây."
+      },
+      {
+        q: "Bạn đọc `config.json`, gặp lỗi cú pháp JSON và muốn ném `ConfigError` dễ hiểu hơn. Cách nào giữ được nhiều thông tin nhất cho người trực?",
+        options: ["`throw new ConfigError('File cấu hình hỏng')`", "`throw new ConfigError('...', { cause: err })`", "`console.log(err); throw new ConfigError('...')`", "`err.message = 'File cấu hình hỏng'; throw err`"],
+        answer: 1,
+        explain: "`cause` giữ nguyên lỗi gốc cùng stack của nó, và Node in cả hai. In `err` ra màn hình rồi ném lỗi mới làm hai mẩu tin rời nhau trong log. Sửa `message` thì mất câu gốc cho biết sai ở vị trí nào."
+      },
+      {
+        q: "Khách nhập mã giảm giá đã hết hạn. Nên xử lý thế nào?",
+        options: ["Ném lỗi hệ thống, trả \"có lỗi, thử lại sau\"", "Báo rõ mã đã hết hạn, không cần báo động người trực", "Ghi log mức lỗi kèm stack và gửi cảnh báo ngay", "Bỏ qua mã, tính giá gốc và không nói gì với khách"],
+        answer: 1,
+        explain: "Đây là lỗi nghiệp vụ: hệ thống chạy đúng, khách cần biết lý do. Báo \"thử lại sau\" khiến khách thử mãi. Cảnh báo cho chuyện bình thường làm người trực quen bỏ qua cảnh báo. Im lặng tính giá gốc thì khách phát hiện lúc trả tiền."
+      }
+    ]
+  },
+
+  "p01.m0.t10": {
+    sections: [
+      {
+        h: "Mốc thời gian khác với giờ hiển thị",
+        p: [
+          "Một mốc thời gian là một điểm trên trục thời gian, giống nhau với mọi người trên trái đất: lúc cuộc gọi bắt đầu, lúc đơn được tạo. Giờ hiển thị là cách ghi mốc đó theo từng nơi: cùng một mốc, Hà Nội ghi 08:00, Tokyo ghi 10:00.",
+          "`Date` trong JavaScript chỉ giữ mốc: số mili giây tính từ 1/1/1970 giờ UTC (giờ chuẩn quốc tế, Việt Nam đi trước 7 tiếng, viết là `+07:00`). Bên trong `Date` không có múi giờ. Múi giờ chỉ xuất hiện khi đọc chuỗi vào và khi in ra.",
+          "Quy tắc dùng cho cả khóa: lưu và truyền mốc bằng chuỗi ISO 8601 có chữ `Z` ở cuối (nghĩa là UTC), chỉ đổi sang giờ Việt Nam ở bước hiển thị hoặc khi quy tắc kinh doanh nói tới \"ngày\"."
+        ],
+        code: {
+          lang: "javascript",
+          file: "instant.mjs",
+          src: `const createdAt = new Date("2026-12-25T17:30:00Z");
+console.log(createdAt.getTime());       // 1798219800000: con số này là tất cả những gì Date giữ
+console.log(createdAt.toISOString());   // 2026-12-25T17:30:00.000Z: dạng để lưu và gửi đi
+
+const vn = new Intl.DateTimeFormat("vi-VN", {
+  timeZone: "Asia/Ho_Chi_Minh", dateStyle: "short", timeStyle: "short",
+});
+console.log(vn.format(createdAt));      // 00:30 26/12/26: ở Việt Nam đã sang ngày 26
+
+// So sánh và tính khoảng cách: dùng số mili giây
+const due = new Date("2026-12-28T17:30:00Z");
+console.log(due > createdAt, (due - createdAt) / 86_400_000); // true 3  (ngày)`
+        }
+      },
+      {
+        h: "Bẫy khi đọc chuỗi ngày",
+        p: [
+          "Cùng ghi ngày 26/12 nhưng ba chuỗi dưới đây là ba nghĩa khác nhau. Chuỗi chỉ có ngày được hiểu là 0 giờ UTC, tức 7 giờ sáng ở Việt Nam. Chuỗi có giờ mà không ghi múi giờ được hiểu theo giờ của máy đang chạy: đúng trên laptop của bạn, lệch 7 tiếng trên server (server thường đặt UTC).",
+          "Vì vậy: chuỗi có giờ thì luôn ghi `Z` hoặc `+07:00`. Và luôn kiểm tra ngày đọc vào có hợp lệ không, vì `new Date` không ném lỗi: nó trả về một `Date` hỏng, hoặc tệ hơn, tự lăn ngày 31/2 sang 3/3."
+        ],
+        code: {
+          lang: "javascript",
+          file: "parsing.mjs",
+          src: `console.log(new Date("2026-12-26").toISOString());                // 2026-12-26T00:00:00.000Z
+console.log(new Date("2026-12-26T00:00:00+07:00").toISOString()); // 2026-12-25T17:00:00.000Z
+console.log(new Date("2026-12-26T00:00:00").toISOString());       // tuỳ múi giờ của máy: đừng dùng
+
+const bad = new Date("26/12/2026");
+console.log(Number.isNaN(bad.getTime()));                         // true: ngày hỏng, không có lỗi nào
+console.log(new Date("2026-02-31").toISOString());                // 2026-03-03T00:00:00.000Z (V8 tự lăn sang tháng 3)`
+        }
+      },
+      {
+        h: "\"Hôm nay\" là hôm nay ở đâu?",
+        p: [
+          "Báo cáo doanh thu ngày 26/12 của cửa hàng ở Việt Nam gồm các đơn từ 00:00 ngày 26 tới trước 00:00 ngày 27 giờ Việt Nam, tức từ 17:00 ngày 25 tới 17:00 ngày 26 giờ UTC. Nếu server dùng ngày UTC, đơn đặt lúc 6 giờ sáng ngày 26 rơi vào báo cáo ngày 25. Khách và kế toán sẽ cãi nhau về con số.",
+          "Để lấy ngày theo giờ Việt Nam của một mốc, dùng `Intl.DateTimeFormat` với `timeZone`. Locale `en-CA` in ra dạng `2026-12-26`, tiện để so sánh và gom nhóm. Việt Nam không đổi giờ mùa hè nên cộng `86_400_000` ms là đúng một ngày; ở nơi có đổi giờ, một ngày có thể dài 23 hoặc 25 tiếng."
+        ],
+        code: {
+          lang: "javascript",
+          file: "vn-day.mjs",
+          src: `const vnDay = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" });
+
+const orders = [
+  { id: "o1", at: "2026-12-25T16:59:59Z", total: 100 }, // 23:59 ngày 25 ở VN
+  { id: "o2", at: "2026-12-25T17:00:00Z", total: 200 }, // 00:00 ngày 26 ở VN
+  { id: "o3", at: "2026-12-26T02:00:00Z", total: 300 }, // 09:00 ngày 26 ở VN
+];
+
+const revenue = {};
+for (const o of orders) {
+  const day = vnDay.format(new Date(o.at));
+  revenue[day] = (revenue[day] ?? 0) + o.total;
+}
+console.log(revenue); // { '2026-12-25': 100, '2026-12-26': 500 }`
+        }
+      },
+      {
+        h: "Truyền giờ vào hàm và chuyện của Temporal",
+        p: [
+          "Hàm tự gọi `Date.now()` bên trong rất khó test: hôm nay đúng, tháng sau sai. Cho nó nhận `now` làm tham số: `isOverdue(task, now)`. Code thật truyền `new Date()`, test truyền một ngày cố định.",
+          "`Temporal` là bộ công cụ ngày giờ mới của JavaScript, có kiểu riêng cho mốc thời gian, ngày không kèm giờ và giờ kèm múi giờ. Node 26 bật sẵn; Node 24 mà khóa dùng thì chưa có, nên bài này dùng `Date` và `Intl`. Khi dự án của bạn chạy từ Node 26, viết code ngày giờ mới bằng `Temporal`."
+        ]
+      }
+    ],
+    summary: [
+      "`Date` chỉ giữ một mốc (mili giây từ 1970 giờ UTC); múi giờ chỉ có khi đọc vào và in ra.",
+      "Lưu và truyền bằng ISO 8601 có `Z`; đổi sang giờ Việt Nam ở bước hiển thị.",
+      "`new Date('2026-12-26')` là 0 giờ UTC, tức 7 giờ sáng ở Việt Nam. Chuỗi có giờ phải ghi `Z` hoặc `+07:00`.",
+      "\"Ngày\" trong báo cáo là ngày theo giờ Việt Nam: tính bằng `Intl.DateTimeFormat` với `Asia/Ho_Chi_Minh`.",
+      "Cho hàm nhận `now` làm tham số để test được."
+    ],
+    pitfalls: [
+      "Dùng `toISOString().slice(0, 10)` để lấy \"hôm nay\". Từ 0 giờ tới 7 giờ sáng giờ Việt Nam nó trả ngày hôm qua, nên lỗi chỉ xuất hiện buổi sáng sớm.",
+      "Đọc chuỗi có giờ mà không có múi giờ. Đúng trên laptop, lệch 7 tiếng trên server. Test bằng cách chạy `TZ=UTC node file.mjs`.",
+      "Không kiểm tra ngày hỏng. `new Date('abc')` không ném lỗi; lỗi `RangeError: Invalid time value` nổ ở chỗ khác khi gọi `toISOString()`.",
+      "Quên `getMonth()` đếm từ 0: tháng 12 trả về 11. Triệu chứng: báo cáo lệch một tháng.",
+      "So sánh hai `Date` bằng `===`. Luôn sai vì là hai object. So `getTime()`."
+    ],
+    quiz: [
+      {
+        q: "Người dùng ở Hà Nội đặt hạn công việc là ngày 26/12 và code lưu `new Date('2026-12-26')`. Lúc 8 giờ sáng ngày 26, app báo công việc đã quá hạn. Vì sao?",
+        options: ["Mốc đó là 0 giờ UTC, tức 7 giờ sáng ngày 26 ở Hà Nội", "`Date` tự đổi sang giờ của server rồi trừ đi 7 tiếng", "Tháng trong `Date` đếm từ 0 nên bị hiểu thành tháng 11", "Phép so sánh hai `Date` bằng `>` không cho kết quả đúng"],
+        answer: 0,
+        explain: "Chuỗi chỉ có ngày được hiểu là 0 giờ UTC. Hạn \"trong ngày 26\" phải là hết ngày 26 giờ Việt Nam, tức `2026-12-26T23:59:59.999+07:00`. Chuyện tháng đếm từ 0 chỉ áp dụng cho `getMonth` và `new Date(năm, tháng, ngày)`, không áp dụng cho chuỗi ISO."
+      },
+      {
+        q: "Code chạy `new Date('2026-12-26T09:00:00')`. Trên laptop ở Việt Nam và trên server đặt UTC, kết quả thế nào?",
+        options: ["Cùng một mốc, vì chuỗi ISO luôn được hiểu là UTC", "Hai mốc cách nhau 7 tiếng, vì chuỗi thiếu múi giờ", "Cùng một mốc, vì Node luôn chạy theo giờ UTC", "Server ném lỗi, vì chuỗi thiếu chữ `Z` ở cuối"],
+        answer: 1,
+        explain: "Chuỗi có giờ mà thiếu múi giờ được hiểu theo giờ của máy. Laptop: 02:00 UTC; server: 09:00 UTC. Không có lỗi nào cả. Chỉ chuỗi có mỗi ngày mới mặc định là UTC, nên rất dễ nhầm hai trường hợp."
+      },
+      {
+        q: "Báo cáo doanh thu theo ngày dùng `order.createdAt.toISOString().slice(0, 10)` để gom nhóm. Cửa hàng ở Việt Nam sẽ thấy gì?",
+        options: ["Báo cáo đúng, vì `createdAt` đã lưu bằng UTC", "Đơn từ 0 giờ tới trước 7 giờ sáng bị tính vào hôm trước", "Đơn từ 17 giờ tới nửa đêm bị tính sang ngày hôm sau", "Mọi đơn đều bị lùi một ngày so với thực tế"],
+        answer: 1,
+        explain: "`toISOString` in theo UTC, chậm hơn Việt Nam 7 tiếng, nên 6 giờ sáng ngày 26 vẫn là ngày 25 theo UTC. Lưu bằng UTC là đúng; sai ở bước gom nhóm. Gom bằng `Intl.DateTimeFormat` với `timeZone: 'Asia/Ho_Chi_Minh'`."
       }
     ]
   },
@@ -634,87 +1374,152 @@ console.log(state.user.tags, deep.at instanceof Date); // ["admin"] true`
     ],
     sections: [
       {
-        h: "TypeScript làm gì cho bạn",
+        h: "Cài TypeScript và thấy lỗi kiểu đầu tiên",
         p: [
-          "TypeScript là JavaScript cộng với hệ thống kiểu tĩnh. Trình biên dịch kiểm tra kiểu lúc build, rồi xóa hết thông tin kiểu và xuất ra JavaScript thuần. Vì vậy kiểu không tốn chi phí lúc chạy, nhưng cũng không bảo vệ bạn lúc chạy.",
-          "Hệ kiểu của TS là structural typing: hai kiểu tương thích nếu có cùng cấu trúc, không cần cùng tên. Một object có đủ `id` và `email` được chấp nhận ở chỗ cần kiểu `User` dù bạn không khai báo nó là `User`."
-        ],
-        list: [
-          "Kiểu cơ bản: `string`, `number`, `boolean`, `bigint`, `null`, `undefined`, mảng `string[]`, tuple `[string, number]`.",
-          "`unknown`: giá trị chưa biết kiểu, bắt buộc kiểm tra trước khi dùng. Hãy dùng thay cho `any`.",
-          "`any`: tắt kiểm tra kiểu. Mỗi `any` là một lỗ hổng lan truyền trong code.",
-          "`never`: kiểu không có giá trị nào, dùng cho hàm luôn ném lỗi và kiểm tra đủ trường hợp."
-        ]
-      },
-      {
-        h: "interface và type alias",
-        p: [
-          "Cả hai đều mô tả được hình dạng object, và trong đa số trường hợp dùng cái nào cũng được. Khác biệt nằm ở khả năng.",
-          "`interface` chỉ mô tả kiểu object (kể cả object gọi được như hàm, qua call signature) và có declaration merging: khai báo cùng tên hai lần thì được gộp lại. Đây là cách mở rộng kiểu của thư viện, ví dụ thêm `user` vào `Request` của Express. Kế thừa bằng `extends` cho thông báo lỗi rõ và compiler xử lý nhanh hơn phép giao `&`.",
-          "`type` đặt tên cho mọi loại kiểu: union `'a' | 'b'`, tuple, kiểu hàm viết gọn `(x: string) => void`, mapped type, conditional type. Union, mapped type và conditional type thì interface không biểu diễn được."
+          "TypeScript là JavaScript cộng với phần ghi kiểu dữ liệu. Công cụ `tsc` đọc phần ghi kiểu và chỉ ra chỗ dùng sai trước khi bạn chạy chương trình. Lúc chạy, phần ghi kiểu bị xoá sạch: nó không làm chương trình chậm đi, nhưng cũng không bảo vệ bạn lúc chạy.",
+          "Làm theo bốn bước: tạo dự án, cài, viết file dưới đây, chạy kiểm tra. Rồi cố tình truyền sai kiểu và đọc thông báo. Đọc lỗi của `tsc` từ trên xuống: tên file, dòng, mã lỗi, rồi câu giải thích."
         ],
         code: {
-          lang: "typescript", file: "src/types.ts",
+          lang: "bash",
+          file: "terminal",
+          src: `mkdir cart && cd cart && npm init -y && npm pkg set type=module
+npm i -D typescript@~6.0.2 @types/node@24
+mkdir src                                   # rồi tạo src/cart.ts như phần dưới
+npx tsc --noEmit --strict src/cart.ts       # kiểm tra kiểu, không tạo file nào
+node src/cart.ts                            # chạy thẳng
+
+# Sửa lineTotal(35_000, 2) thành lineTotal("35000", 2) rồi kiểm tra lại:
+# src/cart.ts:21:23 - error TS2345: Argument of type 'string' is not assignable to parameter of type 'number'.`
+        }
+      },
+      {
+        h: "Ghi kiểu cho hàm, object và mảng",
+        p: [
+          "Ghi kiểu ở ranh giới: tham số và kết quả của hàm. Biến bên trong thì để trình biên dịch tự suy ra, ghi thêm chỉ làm rối. Dấu `?` sau tên nghĩa là có thể vắng mặt, và khi đó giá trị là `undefined`.",
+          "Hai object có cùng hình dạng thì dùng thay cho nhau được, không cần cùng tên kiểu (structural typing). Một object có đủ các trường bắt buộc là được chấp nhận. Riêng khi bạn viết object trực tiếp ngay tại chỗ gọi mà thừa trường, `tsc` báo lỗi, vì gần như chắc chắn bạn gõ sai tên."
+        ],
+        list: [
+          "Kiểu cơ bản: `string`, `number`, `boolean`, `bigint`, `null`, `undefined`; mảng `string[]`; tuple (mảng có số phần tử cố định) `[string, number]`.",
+          "`unknown`: chưa biết là gì, buộc phải kiểm tra trước khi dùng. Dùng cho dữ liệu từ bên ngoài.",
+          "`any`: tắt kiểm tra. Giá trị `any` đi tới đâu, chỗ đó mất bảo vệ. Khóa này không dùng `any`.",
+          "`void`: hàm không trả gì đáng dùng. `never`: không bao giờ có giá trị, ví dụ hàm luôn ném lỗi."
+        ],
+        code: {
+          lang: "typescript",
+          file: "src/cart.ts",
+          src: `interface CartItem {
+  sku: string;
+  price: number;
+  qty: number;
+  note?: string;            // có thể vắng mặt
+}
+
+function lineTotal(price: number, qty: number): number {
+  return price * qty;
+}
+
+function cartTotal(items: CartItem[], discount = 0): number {
+  const sum = items.reduce((acc, it) => acc + lineTotal(it.price, it.qty), 0); // sum tự suy ra là number
+  return Math.max(0, sum - discount);
+}
+
+function label(item: CartItem): string {
+  return item.sku + (item.note ? \` (\${item.note})\` : "");
+}
+
+console.log(lineTotal(35_000, 2));                              // 70000
+const items: CartItem[] = [
+  { sku: "AO-01", price: 150_000, qty: 2 },
+  { sku: "MU-07", price: 90_000, qty: 1, note: "gói quà" },
+];
+console.log(cartTotal(items, 20_000), items.map(label).join(", ")); // 370000 AO-01, MU-07 (gói quà)`
+        }
+      },
+      {
+        h: "interface và type: chọn cái nào",
+        p: [
+          "Cả hai đều mô tả được hình dạng object, và phần lớn trường hợp dùng cái nào cũng được.",
+          "`interface` chỉ mô tả object, kế thừa bằng `extends` cho thông báo lỗi dễ đọc. `type` đặt tên cho mọi loại kiểu: union `'a' | 'b'` (một trong các giá trị), tuple, kiểu hàm. Những thứ này `interface` không viết được.",
+          "Quy ước dùng trong khóa: `interface` cho hình dạng object, `type` cho union, tuple, kiểu hàm và kiểu tạo từ kiểu khác. Quan trọng nhất là cả dự án thống nhất một kiểu."
+        ],
+        code: {
+          lang: "typescript",
+          file: "src/types.ts",
           src: `interface User {
   id: string;
   email: string;
   createdAt: Date;
 }
-
 interface Admin extends User {
   permissions: string[];
 }
 
-type Role = "admin" | "member" | "guest";       // union: chỉ type làm được
-type UserDto = Omit<User, "createdAt"> & { role: Role };
-type Handler = (userId: string) => Promise<void>;
+type Role = "admin" | "member" | "guest";             // chỉ type làm được
+type Notify = (userId: string, text: string) => void; // kiểu của một hàm
 
-// Declaration merging: mở rộng kiểu của Express
-declare global {
-  namespace Express {
-    interface Request { user?: User }
-  }
-}
-export {};`
+const greet = (u: User): string => "Chào " + u.email;
+const boss: Admin = { id: "u1", email: "an@x.vn", createdAt: new Date(), permissions: ["orders:read"] };
+console.log(greet(boss));                             // Chào an@x.vn: Admin có đủ trường của User
+
+const sent: string[] = [];
+const notify: Notify = (userId, text) => { sent.push(userId + ": " + text); }; // kiểu tham số suy từ Notify
+notify("u1", "Đơn đã giao");
+const role: Role = "guest";                           // gõ "gest" là tsc báo ngay
+console.log(sent, role);                              // [ 'u1: Đơn đã giao' ] guest`
         }
       },
       {
-        h: "Quy ước chọn lựa trong dự án",
+        h: "Bổ sung kiểu cho thư viện (đọc để biết, dùng ở chương 03)",
         p: [
-          "Một quy ước đơn giản mà nhiều team dùng: `interface` cho hình dạng object công khai, đặc biệt là thứ có thể được mở rộng (DTO, contract của service). `type` cho union, tuple, kiểu hàm và mọi phép biến đổi kiểu. Quan trọng nhất là thống nhất trong cả codebase, có thể bật rule `consistent-type-definitions` của typescript-eslint.",
-          "Với dữ liệu đi vào từ bên ngoài như body request hay biến môi trường, đừng khai báo kiểu rồi ép `as User`. Kiểu đó chỉ là lời hứa với compiler. Hãy nhận vào dạng `unknown` rồi validate, bài Validation lúc runtime sẽ nói kỹ hơn."
-        ]
+          "Khai báo hai `interface` cùng tên trong cùng phạm vi thì TypeScript gộp chúng lại (declaration merging). Với code của bạn, đây thường là lỗi trùng tên. Với thư viện, đây là cách chính thức để thêm trường vào kiểu có sẵn, ví dụ thêm `user` vào `Request` của Express sau khi đăng nhập.",
+          "Với dữ liệu từ bên ngoài như thân request hay biến môi trường, đừng khai báo kiểu rồi ép bằng `as User`. `as` chỉ là lời hứa với `tsc`. Hãy nhận vào dạng `unknown` rồi kiểm tra; bài Validation lúc runtime dạy cách làm."
+        ],
+        code: {
+          lang: "typescript",
+          file: "src/express.d.ts",
+          src: `export {}; // biến file này thành module để dùng được declare global
+
+declare global {
+  namespace Express {
+    interface Request {
+      user?: { id: string; role: "admin" | "member" };
+    }
+  }
+}`
+        }
       }
     ],
     summary: [
-      "TypeScript kiểm tra kiểu lúc biên dịch; kiểu bị xóa khi chạy.",
-      "Structural typing: tương thích theo cấu trúc, không theo tên.",
-      "`interface` hợp cho object có thể mở rộng và declaration merging; `type` cho union, tuple, kiểu hàm, mapped/conditional type.",
-      "Ưu tiên `unknown` thay cho `any`."
+      "TypeScript kiểm tra kiểu trước khi chạy; lúc chạy phần ghi kiểu bị xoá.",
+      "Ghi kiểu cho tham số và kết quả của hàm, để trình biên dịch tự suy phần còn lại.",
+      "Kiểu so theo hình dạng, không theo tên; viết object trực tiếp mà thừa trường thì bị báo.",
+      "`interface` cho object, `type` cho union, tuple, kiểu hàm.",
+      "Dữ liệu chưa rõ kiểu dùng `unknown`, không dùng `any`."
     ],
     pitfalls: [
-      "Dùng `any` để hết lỗi nhanh, làm mất kiểm tra ở mọi chỗ giá trị đó đi qua. Dùng `unknown` rồi narrow.",
-      "Ép kiểu `req.body as CreateUserDto` và tin rằng dữ liệu đã đúng. `as` không kiểm tra gì lúc chạy.",
-      "Vô tình khai báo trùng tên interface trong cùng scope, khiến hai định nghĩa bị gộp và sinh thuộc tính lạ."
+      "Dùng `any` cho hết lỗi nhanh. Mọi giá trị lấy ra từ nó cũng thành `any`, nên gõ sai tên trường ở cách đó ba hàm không còn ai báo. Dùng `unknown` rồi kiểm tra.",
+      "Ép `data as Order` cho dữ liệu đọc từ file. `tsc` im lặng, rồi lúc chạy nổ `Cannot read properties of undefined` ở chỗ dùng.",
+      "Ghi kiểu sai cho thứ có thể vắng mặt: `note: string` trong khi dữ liệu cũ không có `note`. Dùng `note?: string` để `tsc` nhắc bạn kiểm tra.",
+      "Dùng `String`, `Number` (viết hoa) thay cho `string`, `number`. Viết hoa là kiểu object bọc ngoài và gây lỗi gán khó hiểu."
     ],
     quiz: [
       {
-        q: "Kiểu nào chỉ có thể khai báo bằng `type`, không dùng `interface` được?",
-        options: ["Object có thuộc tính `id`", "Union `'draft' | 'published'`", "Object kế thừa object khác", "Object có method"],
+        q: "Bạn cần kiểu cho trạng thái đơn hàng: chỉ nhận `'draft'`, `'paid'` hoặc `'shipped'`. Khai báo nào làm được?",
+        options: ["`interface Status { draft; paid; shipped }`", "`type Status = 'draft' | 'paid' | 'shipped'`", "`interface Status extends string { value: 'draft' }`", "`type Status = string` kèm chú thích các giá trị"],
         answer: 1,
-        explain: "Union là kiểu không phải object nên chỉ `type` biểu diễn được. Ba trường hợp còn lại interface đều làm được."
+        explain: "Đây là union, chỉ `type` viết được. `interface` thứ nhất mô tả một object có ba trường, không phải một trong ba giá trị. `string` kèm chú thích thì gõ sai `'payed'` vẫn được chấp nhận."
       },
       {
-        q: "Vì sao nên dùng `unknown` thay vì `any` cho dữ liệu chưa rõ kiểu?",
-        options: ["`unknown` được biên dịch ra JavaScript nhanh hơn `any`", "`unknown` buộc bạn narrow trước khi dùng, còn `any` tắt kiểm tra", "`unknown` tự chèn code validate dữ liệu lúc runtime", "`any` bị cấm hoàn toàn khi bật `strict: true`"],
+        q: "`JSON.parse(text)` trả về `any`. Bạn viết `const order: unknown = JSON.parse(text)`. Dòng tiếp theo `order.total` thì sao?",
+        options: ["Chạy bình thường, `unknown` và `any` như nhau", "`tsc` báo lỗi cho tới khi bạn kiểm tra kiểu của `order`", "`tsc` cho qua, nhưng lúc chạy sẽ ném `TypeError`", "`tsc` tự suy ra `total` là số từ nội dung của `text`"],
         answer: 1,
-        explain: "Với `unknown`, compiler không cho gọi method hay truy cập thuộc tính cho tới khi bạn narrow. Cả hai đều không có tác động runtime, và `any` vẫn dùng được trong strict (chỉ implicit any bị cấm)."
+        explain: "`unknown` bắt bạn kiểm tra trước khi đụng vào, đúng thứ cần cho dữ liệu từ ngoài. Nếu để `any` thì `order.total` được cho qua, và lỗi chỉ lộ lúc chạy. `tsc` không đọc nội dung chuỗi nên không suy ra được gì."
       },
       {
-        q: "Declaration merging của interface hữu ích nhất khi nào?",
-        options: ["Khi cần gộp nhiều literal thành một union type", "Khi bổ sung thuộc tính vào kiểu của thư viện như `Express.Request`", "Khi muốn tsc bỏ qua kiểm tra các file `.d.ts`", "Khi cần một kiểu hàm có tham số generic"],
+        q: "`saveUser(u: User)` cần `id` và `email`. Bạn gọi `saveUser({ id: '1', emial: 'a@x.vn' })`. `tsc` làm gì?",
+        options: ["Cho qua, vì object có thể có thêm trường bất kỳ", "Báo lỗi, vì thiếu `email` và có trường lạ `emial`", "Cho qua, rồi tự đổi `emial` thành `email` khi build", "Chỉ cảnh báo, vì structural typing không xét tên trường"],
         answer: 1,
-        explain: "Merging cho phép bổ sung thuộc tính vào interface đã khai báo ở nơi khác, như kiểu của thư viện. Nó không liên quan tới union hay kiểu hàm."
+        explain: "Kiểu so theo hình dạng, mà hình dạng gồm tên trường. Object viết trực tiếp tại chỗ gọi còn bị kiểm tra trường thừa, nên lỗi gõ sai lộ ngay. Nếu gán object vào biến trước rồi truyền biến, trường thừa được bỏ qua nhưng trường thiếu vẫn bị báo."
       }
     ]
   },
@@ -728,8 +1533,23 @@ export {};`
         h: "Generics: kiểu như một tham số",
         p: [
           "Generic cho phép bạn viết một hàm hay class làm việc với nhiều kiểu mà vẫn giữ thông tin kiểu. Thay vì nhận `any` và mất kiểu, bạn khai báo tham số kiểu `<T>` và để compiler nối kiểu đầu vào với kiểu đầu ra.",
-          "Ví dụ `first<T>(arr: T[]): T | undefined`. Gọi với `number[]` thì kết quả là `number | undefined`, gọi với `User[]` thì là `User | undefined`. Một cài đặt, nhiều kiểu, không cần ép kiểu."
-        ]
+          "Ví dụ `first<T>(arr: T[]): T | undefined`. Gọi với `number[]` thì kết quả là `number | undefined`, gọi với `User[]` thì là `User | undefined`. Một cài đặt, nhiều kiểu, không cần ép kiểu.",
+          "Vài ký hiệu sẽ gặp bên dưới, bài Utility & mapped types giải thích kỹ: `keyof T` là union tên các trường của `T`; `T[K]` là kiểu của trường `K`; `Record<K, V>` là object có khoá kiểu `K` và giá trị kiểu `V`; `Partial<X>` là `X` với mọi trường có thể vắng mặt."
+        ],
+        code: {
+          lang: "typescript",
+          file: "src/first.ts",
+          src: `function first<T>(arr: T[]): T | undefined {
+  return arr[0];
+}
+
+const n = first([10, 20]);             // n: number | undefined
+const s = first(["Huế", "Vinh"]);      // s: string | undefined
+console.log(n, s?.toUpperCase(), first([])); // 10 HUẾ undefined
+
+// Nếu viết first(arr: any[]): any thì n và s đều là any,
+// gõ s.toUperCase() cũng không ai báo.`
+        }
       },
       {
         h: "Suy luận kiểu và ràng buộc extends",
@@ -738,7 +1558,8 @@ export {};`
           "Ràng buộc `T extends X` yêu cầu `T` phải có ít nhất cấu trúc của `X`, nhờ đó bạn dùng được thuộc tính của `X` bên trong hàm. `K extends keyof T` giới hạn `K` là một trong các key của `T`, rất hữu ích khi viết hàm truy cập thuộc tính an toàn."
         ],
         code: {
-          lang: "typescript", file: "src/generics.ts",
+          lang: "typescript",
+          file: "src/generics.ts",
           src: `// Partial vì không phải key nào cũng có phần tử (giống kiểu của Object.groupBy, ES2024)
 function groupBy<T, K extends PropertyKey>(items: T[], keyFn: (item: T) => K): Partial<Record<K, T[]>> {
   const out: Partial<Record<K, T[]>> = {};
@@ -758,17 +1579,19 @@ const tasks: Task[] = [{ id: 1, status: "todo", title: "Viết test" }];
 
 const byStatus = groupBy(tasks, (t) => t.status); // Partial<Record<"todo" | "done", Task[]>>
 const titles = pluck(tasks, "title");             // string[]
-// pluck(tasks, "owner");                         // lỗi: "owner" không phải key của Task`
+// pluck(tasks, "owner");                         // lỗi: "owner" không phải key của Task
+console.log(byStatus.todo?.length, byStatus.done, titles); // 1 undefined [ 'Viết test' ]`
         }
       },
       {
         h: "Class generic trong backend",
         p: [
-          "Mẫu hay gặp nhất là repository hoặc response wrapper generic. Một `Repository<T extends { id: string }>` cài một lần các thao tác `findById`, `save`, `delete` cho mọi entity. Một kiểu `Paginated<T>` mô tả kết quả phân trang cho mọi loại tài nguyên.",
+          "Mẫu hay gặp nhất là repository (lớp lo việc lưu và đọc dữ liệu) và kiểu bọc kết quả. Một `InMemoryRepository<T extends { id: string }>` viết một lần, dùng cho sản phẩm, đơn hàng, người dùng. Một kiểu `Paginated<T>` mô tả kết quả phân trang cho mọi loại dữ liệu.",
           "Nguyên tắc: generic nên xuất hiện ít nhất hai lần trong chữ ký (liên kết đầu vào với đầu ra). Nếu `T` chỉ xuất hiện một lần, bạn thường không cần generic. Và đừng lồng quá nhiều tham số kiểu, vì code sẽ khó đọc hơn lợi ích nó mang lại."
         ],
         code: {
-          lang: "typescript", file: "src/repository.ts",
+          lang: "typescript",
+          file: "src/repository.ts",
           src: `interface Paginated<T> {
   items: T[];
   total: number;
@@ -783,7 +1606,14 @@ class InMemoryRepository<T extends { id: string }> {
     const all = [...this.store.values()];
     return { items: all.slice((page - 1) * size, page * size), total: all.length, page };
   }
-}`
+}
+
+type Product = { id: string; name: string; price: number };
+const products = new InMemoryRepository<Product>(); // ghi tường minh vì không có đối số để suy ra
+products.save({ id: "p1", name: "Áo", price: 150_000 });
+products.save({ id: "p2", name: "Mũ", price: 90_000 });
+console.log(products.findById("p2")?.name);         // Mũ
+console.log(products.list(1, 1));                   // { items: [ {... 'Áo' ...} ], total: 2, page: 1 }`
         }
       }
     ],
@@ -794,28 +1624,29 @@ class InMemoryRepository<T extends { id: string }> {
       "Generic hữu ích khi liên kết kiểu đầu vào với đầu ra; nếu `T` chỉ xuất hiện một lần thì thường không cần."
     ],
     pitfalls: [
-      "Dùng generic nhưng bên trong lại ép `as any`, làm mất toàn bộ lợi ích. Hãy thêm ràng buộc `extends` phù hợp.",
-      "Ghi tường minh tham số kiểu ở mọi lời gọi dù compiler suy luận được, khiến code rườm rà.",
-      "Đặt quá nhiều tham số kiểu (`<A, B, C, D>`) cho một hàm; thường là dấu hiệu hàm làm quá nhiều việc."
+      "Viết generic nhưng bên trong ép `as any`. Kiểu ở ngoài trông đẹp mà bên trong sai không ai biết. Thêm ràng buộc `extends` cho đúng.",
+      "Trả `Record<K, T[]>` cho một hàm gom nhóm. `tsc` tin rằng khoá nào cũng có mảng, rồi `groups.done.length` nổ khi không có việc nào xong. Dùng `Partial<Record<...>>` hoặc `Map`.",
+      "Ghi tham số kiểu ở mọi lời gọi: `first<number>([1, 2])`. Thừa, và khi dữ liệu đổi kiểu thì phải sửa thêm một chỗ.",
+      "Hàm có bốn tham số kiểu trở lên. Thường là hàm đang làm nhiều việc; tách ra."
     ],
     quiz: [
       {
-        q: "Với `function pluck<T, K extends keyof T>(items: T[], key: K)`, ràng buộc `K extends keyof T` mang lại gì?",
-        options: ["`key` nhận mọi string, kể cả key không có trong `T`", "`key` chỉ được là key của `T`, sai thì lỗi lúc biên dịch", "Compiler tối ưu truy cập thuộc tính nên hàm chạy nhanh hơn", "`key` được kiểm tra lúc runtime và ném lỗi nếu sai"],
+        q: "Với `function pluck<T, K extends keyof T>(items: T[], key: K): T[K][]`, gọi `pluck(users, 'emial')` thì sao?",
+        options: ["Trả về mảng toàn `undefined` khi chạy", "`tsc` báo lỗi vì `'emial'` không phải trường của user", "Ném lỗi lúc chạy vì hàm kiểm tra tên trường", "Trả về mảng rỗng vì không có trường nào khớp"],
         answer: 1,
-        explain: "`keyof T` là union các key của `T`, nên truyền key không tồn tại sẽ lỗi biên dịch. Kiểu không ảnh hưởng tốc độ và không có kiểm tra runtime."
+        explain: "`K extends keyof T` giới hạn `key` trong tên các trường có thật, nên gõ sai bị chặn trước khi chạy. Kiểu không sinh ra kiểm tra lúc chạy: nếu bạn chạy bất chấp lỗi thì mới ra mảng `undefined`."
       },
       {
-        q: "Khi nào bạn cần ghi tham số kiểu tường minh như `new Map<string, User>()`?",
-        options: ["Luôn luôn", "Khi không có đối số để compiler suy luận kiểu", "Chỉ khi dùng class", "Không bao giờ"],
+        q: "Chỗ nào bạn PHẢI tự ghi tham số kiểu thì mới dùng tiếp được một cách an toàn?",
+        options: ["`first(['a', 'b'])`", "`const cache = new Map()`", "`[1, 2].map((n) => String(n))`", "`pluck(tasks, 'title')`"],
         answer: 1,
-        explain: "`new Map()` không có đối số nên compiler không biết key và value là gì. Khi có đối số, compiler tự suy luận, ghi tường minh là thừa."
+        explain: "`new Map()` không có đối số nào để suy ra kiểu, nên thành `Map<any, any>` và mất kiểm tra. Ghi `new Map<string, User>()`. Ba trường hợp kia đều có đối số nên trình biên dịch tự suy ra đúng."
       },
       {
-        q: "Hàm `function log<T>(x: T): void` có vấn đề gì?",
-        options: ["Lỗi cú pháp vì hàm generic không được trả về `void`", "`T` chỉ xuất hiện một lần nên thừa, `x: unknown` là đủ", "Không gọi được với string vì `T` chưa được ràng buộc", "Bắt buộc phải thêm `T extends object` mới biên dịch được"],
+        q: "Đồng nghiệp viết `function log<T>(x: T): void`. Nhận xét nào đúng khi review?",
+        options: ["Sai cú pháp, vì hàm generic phải có kết quả trả về", "`T` không nối gì với gì, `x: unknown` là đủ và gọn hơn", "Phải thêm `T extends object` thì mới gọi được với chuỗi", "Nên đổi thành `x: any` để nhận được mọi kiểu dữ liệu"],
         answer: 1,
-        explain: "Generic có ích khi liên kết nhiều vị trí trong chữ ký. Ở đây `T` không liên kết với gì nên `x: unknown` tương đương và đơn giản hơn. Code vẫn hợp lệ và gọi được với mọi kiểu."
+        explain: "Generic có ích khi nối kiểu đầu vào với đầu ra hoặc giữa hai tham số. Ở đây `T` chỉ xuất hiện một lần. `unknown` nhận mọi kiểu mà vẫn giữ kiểm tra bên trong hàm; `any` cũng nhận mọi kiểu nhưng tắt kiểm tra."
       }
     ]
   },
@@ -829,8 +1660,30 @@ class InMemoryRepository<T extends { id: string }> {
         h: "Union và narrowing",
         p: [
           "Union `A | B` nghĩa là giá trị thuộc một trong các kiểu. Trước khi dùng thuộc tính riêng của `A`, bạn phải thu hẹp kiểu (narrowing) để compiler biết chắc giá trị đang là `A`.",
-          "Compiler phân tích luồng điều khiển (control flow analysis) và tự thu hẹp kiểu sau các phép kiểm tra: `typeof x === 'string'`, `x instanceof Date`, `'email' in x`, `x !== null`, hoặc sau một `return` sớm. Bạn cũng có thể viết type guard riêng dạng `function isUser(x: unknown): x is User`."
-        ]
+          "Compiler phân tích luồng điều khiển (control flow analysis) và tự thu hẹp kiểu sau các phép kiểm tra: `typeof x === 'string'`, `x instanceof Date`, `'email' in x`, `x !== null`, hoặc sau một `return` sớm. Khi phép kiểm tra phức tạp, tách thành type guard: hàm trả `x is User`. Trả `true` là bạn cam kết `x` đúng kiểu đó, nên phải kiểm tra đủ mọi trường."
+        ],
+        code: {
+          lang: "typescript",
+          file: "src/narrowing.ts",
+          src: `interface User { id: string; email: string }
+
+function isUser(x: unknown): x is User {
+  return typeof x === "object" && x !== null
+    && "id" in x && typeof x.id === "string"
+    && "email" in x && typeof x.email === "string";
+}
+
+function show(input: string | Date | null): string {
+  if (input === null) return "(trống)";                  // return sớm: từ đây không còn null
+  if (typeof input === "string") return input.trim();    // ở đây là string
+  return input.toISOString().slice(0, 10);               // chỉ còn Date
+}
+
+const raw: unknown = JSON.parse('{"id":"u1","email":"an@x.vn"}');
+console.log(isUser(raw) ? raw.email : "không phải user"); // an@x.vn
+console.log(isUser({ id: 1 }), isUser(null));             // false false
+console.log(show("  a "), show(null), show(new Date("2026-12-26T00:00:00Z"))); // a (trống) 2026-12-26`
+        }
       },
       {
         h: "Discriminated union: mô hình hóa trạng thái",
@@ -839,7 +1692,8 @@ class InMemoryRepository<T extends { id: string }> {
           "So sánh với cách viết một object có mọi trường optional `{ loading?: boolean; data?: T; error?: string }`. Cách đó cho phép những trạng thái vô lý như vừa có `data` vừa có `error`. Với discriminated union, trạng thái không hợp lệ không biểu diễn được. Đây là ý 'make illegal states unrepresentable'."
         ],
         code: {
-          lang: "typescript", file: "src/payment-state.ts",
+          lang: "typescript",
+          file: "src/payment-state.ts",
           src: `type PaymentState =
   | { status: "pending" }
   | { status: "succeeded"; transactionId: string; paidAt: Date }
@@ -858,15 +1712,40 @@ function describe(p: PaymentState): string {
       return unreachable;
     }
   }
-}`
+}
+
+console.log(describe({ status: "succeeded", transactionId: "tx9", paidAt: new Date() })); // Đã thanh toán: tx9
+console.log(describe({ status: "failed", reason: "thẻ hết hạn", retryable: false }));      // Lỗi: thẻ hết hạn`
         }
       },
       {
-        h: "Kiểm tra đủ trường hợp với never",
+        h: "Kiểm tra đủ trường hợp, và kiểu kết quả ok/error",
         p: [
           "Mẹo `const x: never = p` trong nhánh `default` gọi là exhaustiveness check. Nếu sau này bạn thêm trạng thái `refunded` mà quên xử lý trong `switch`, `p` ở nhánh default sẽ có kiểu `{ status: 'refunded' }` chứ không phải `never`, và compiler báo lỗi ngay. Compiler bắt lỗi thay bạn thay vì đợi bug lên production.",
-          "Trong backend, discriminated union hợp để mô hình kết quả của một thao tác (`{ ok: true; value } | { ok: false; error }`), các loại event trong hệ thống message, hay trạng thái đơn hàng. Kết hợp với Zod `z.discriminatedUnion` để validate payload webhook có nhiều loại event."
-        ]
+          "Một dạng dùng suốt khóa là kiểu kết quả: hoặc thành công có `value`, hoặc hỏng có `error`. Nó hợp với chuyện hỏng thường ngày như mã giảm giá hết hạn. Người gọi không lấy được `value` nếu chưa kiểm tra `ok`, nên không quên được. Còn lỗi bất thường thì vẫn dùng `throw`."
+        ],
+        code: {
+          lang: "typescript",
+          file: "src/result.ts",
+          src: `type Result<T, E> = { ok: true; value: T } | { ok: false; error: E };
+type CouponError = "không tồn tại" | "hết hạn";
+
+const coupons = new Map([["TET", { percent: 10, until: "2027-02-10" }], ["CU", { percent: 5, until: "2025-01-01" }]]);
+
+function findCoupon(code: string, today: string): Result<number, CouponError> {
+  const c = coupons.get(code);
+  if (!c) return { ok: false, error: "không tồn tại" };
+  if (c.until < today) return { ok: false, error: "hết hạn" };
+  return { ok: true, value: c.percent };
+}
+
+for (const code of ["TET", "CU", "ABC"]) {
+  const r = findCoupon(code, "2026-12-26");
+  if (!r.ok) console.log(code, "bị từ chối:", r.error); // r.value ở đây là lỗi biên dịch
+  else console.log(code, "giảm", r.value + "%");
+}
+// TET giảm 10% / CU bị từ chối: hết hạn / ABC bị từ chối: không tồn tại`
+        }
       }
     ],
     summary: [
@@ -876,28 +1755,29 @@ function describe(p: PaymentState): string {
       "Gán cho `never` ở nhánh default để compiler báo khi thiếu trường hợp."
     ],
     pitfalls: [
-      "Dùng một object với nhiều trường optional để biểu diễn trạng thái, dẫn tới kiểm tra `if (data && !error)` khắp nơi. Chuyển sang discriminated union.",
-      "Viết type guard `x is User` nhưng chỉ kiểm tra một phần, khiến compiler tin sai. Type guard là lời hứa, hãy kiểm tra đủ hoặc dùng Zod.",
-      "Bỏ nhánh `default` với never, nên thêm biến thể mới thì code cũ âm thầm bỏ sót."
+      "Biểu diễn trạng thái bằng một object nhiều trường `?`. Triệu chứng: `if (data && !error && !loading)` rải khắp nơi và luôn thiếu một tổ hợp. Chuyển sang discriminated union.",
+      "Viết `x is User` nhưng chỉ kiểm tra `id`. `tsc` tin bạn, và `x.email.trim()` nổ lúc chạy. Kiểm tra đủ mọi trường hoặc dùng Zod.",
+      "Dùng `default: return ''` thay cho phép gán `never`. Thêm trạng thái mới thì không ai báo, người dùng thấy một ô trống.",
+      "Kiểm tra `if (x.total)` để loại `undefined`: giá trị 0 cũng bị loại theo. So `x.total !== undefined`."
     ],
     quiz: [
       {
-        q: "Trong `switch (p.status)`, vì sao ở `case 'succeeded'` bạn truy cập được `p.transactionId`?",
-        options: ["Vì mọi biến thể của `PaymentState` đều có `transactionId`", "Vì compiler thu hẹp `p` về biến thể có `status: 'succeeded'`", "Vì TypeScript tắt kiểm tra kiểu bên trong khối `switch`", "Vì `transactionId` được khai báo optional ở mọi biến thể"],
+        q: "`PaymentState` có ba dạng như ví dụ trong bài. Dòng `console.log(p.transactionId)` đặt ngoài `switch` thì `tsc` báo gì?",
+        options: ["Không báo gì, giá trị là `undefined` khi chưa thanh toán", "Báo lỗi, vì không phải dạng nào cũng có `transactionId`", "Báo lỗi, vì `transactionId` phải được ép kiểu bằng `as`", "Không báo gì nếu `p` đã được gán giá trị trước đó"],
         answer: 1,
-        explain: "Nhãn `status` là literal nên compiler biết trong nhánh này chỉ còn một biến thể, và biến thể đó có `transactionId`. Các biến thể khác không có thuộc tính này."
+        explain: "Trước khi kiểm tra nhãn, `tsc` chỉ cho dùng trường có ở mọi dạng. Kiểm tra `p.status === 'succeeded'` rồi mới đọc. Ép kiểu bằng `as` làm hết lỗi nhưng bỏ mất đúng sự bảo vệ mà bạn cần."
       },
       {
-        q: "Mục đích của `const unreachable: never = p` trong nhánh default là gì?",
-        options: ["Giúp engine tối ưu `switch` nhanh hơn lúc runtime", "Báo lỗi biên dịch khi còn biến thể chưa được xử lý", "Ném lỗi runtime mỗi khi chương trình chạy vào nhánh default", "Đặt `p` về `null` để garbage collector thu hồi sớm"],
+        q: "Team thêm trạng thái `'refunded'` vào union nhưng quên sửa hàm `describe`. Nhờ dòng `const unreachable: never = p`, chuyện gì xảy ra?",
+        options: ["Hàm trả chuỗi rỗng cho đơn hoàn tiền khi chạy", "`tsc` báo lỗi ngay tại dòng đó khi kiểm tra kiểu", "Chương trình ném lỗi khi gặp đơn hoàn tiền đầu tiên", "Không có gì, vì nhánh `default` đã nhận mọi giá trị"],
         answer: 1,
-        explain: "Nếu mọi biến thể đã xử lý, `p` ở default có kiểu `never` và phép gán hợp lệ. Còn thiếu biến thể thì phép gán lỗi lúc biên dịch. Bản thân dòng này không ném lỗi runtime."
+        explain: "Ở nhánh `default`, `p` giờ có thể là dạng `refunded` nên không gán được cho `never`. Lỗi hiện lúc kiểm tra kiểu, trước khi ai đó đụng vào. Bản thân phép gán không ném lỗi lúc chạy, nên phải thật sự chạy `tsc` trong CI."
       },
       {
-        q: "Lợi ích chính của discriminated union so với object nhiều trường optional là gì?",
-        options: ["Luôn viết được ít dòng code hơn", "Trạng thái vô lý như vừa thành công vừa lỗi không biểu diễn được", "Object nhỏ hơn nên chạy nhanh hơn lúc runtime", "Không còn phải kiểm tra nhãn trước khi dùng"],
-        answer: 1,
-        explain: "Mỗi biến thể chỉ có đúng các trường của nó, nên tổ hợp vô lý bị compiler từ chối. Số dòng có thể nhiều hơn và vẫn cần kiểm tra nhãn."
+        q: "Hàm tìm mã giảm giá có thể thất bại vì mã sai hoặc hết hạn, và màn hình cần hiện đúng lý do. Trả về dạng nào hợp nhất?",
+        options: ["Số phần trăm, hoặc `-1` nếu mã sai, `-2` nếu hết hạn", "Object có `value?` và `error?`, cái nào không có thì bỏ trống", "`{ ok: true, value }` hoặc `{ ok: false, error }`", "Số phần trăm, hoặc `null` cho mọi trường hợp hỏng"],
+        answer: 2,
+        explain: "Union có nhãn `ok` buộc người gọi kiểm tra trước khi lấy `value`, và giữ được lý do. `-1` vẫn là số nên quên kiểm tra là thành giảm giá âm. Hai trường `?` cho phép cả hai cùng có hoặc cùng không. `null` thì mất lý do."
       }
     ]
   },
@@ -927,7 +1807,8 @@ function describe(p: PaymentState): string {
           "Mapped type duyệt qua các key để tạo kiểu mới: `{ [K in keyof T]: ... }`. `Partial` và `Readonly` dựng sẵn chính là mapped type. Có thể thêm hoặc bỏ modifier bằng `?`, `-?`, `readonly`."
         ],
         code: {
-          lang: "typescript", file: "src/user.types.ts",
+          lang: "typescript",
+          file: "src/user.types.ts",
           src: `interface User {
   id: string;
   email: string;
@@ -957,7 +1838,8 @@ type Loaded = Awaited<ReturnType<typeof loadUser>>; // User`
           "Từ khóa `infer` cho phép trích một phần kiểu, ví dụ lấy kiểu phần tử của mảng. Conditional type mạnh nhưng dễ khó đọc. Trong code ứng dụng, bạn chủ yếu dùng utility type có sẵn; tự viết conditional type phức tạp thường chỉ cần khi làm thư viện."
         ],
         code: {
-          lang: "typescript", file: "src/conditional.ts",
+          lang: "typescript",
+          file: "src/conditional.ts",
           src: `type ElementOf<T> = T extends readonly (infer E)[] ? E : never;
 type A = ElementOf<string[]>;                    // string
 
@@ -1022,7 +1904,8 @@ type Open = Exclude<Status, "done">;             // "todo" | "doing"`
           "Các cờ hữu ích khác: `noImplicitOverride` (bắt buộc từ khóa `override`), `exactOptionalPropertyTypes` (phân biệt thuộc tính vắng mặt và thuộc tính bằng `undefined`, khá chặt), `noFallthroughCasesInSwitch`, `verbatimModuleSyntax` (buộc ghi `import type` cho import chỉ dùng kiểu)."
         ],
         code: {
-          lang: "json", file: "tsconfig.json",
+          lang: "json",
+          file: "tsconfig.json",
           src: `{
   "compilerOptions": {
     "target": "ES2023",
@@ -1051,7 +1934,8 @@ type Open = Exclude<Status, "done">;             // "todo" | "doing"`
           "Node bản mới (22.18+, 23.6+) chạy được file `.ts` trực tiếp bằng type stripping: chỉ xóa chú thích kiểu, không kiểm tra kiểu và không đọc tsconfig. Cơ chế này không hỗ trợ cú pháp TS sinh ra code như `enum` hay `namespace`; bật `erasableSyntaxOnly` để compiler cảnh báo sớm. Bạn vẫn cần `tsc --noEmit` trong CI để kiểm tra kiểu."
         ],
         code: {
-          lang: "json", file: "package.json",
+          lang: "json",
+          file: "package.json",
           src: `{
   "type": "module",
   "imports": {
@@ -1114,7 +1998,8 @@ type Open = Exclude<Status, "done">;             // "todo" | "doing"`
           "Ví dụ dưới đây viết theo Zod 4 (bản hiện hành): các định dạng chuỗi là hàm cấp cao như `z.email()`, `z.url()`, và lỗi được gom theo trường bằng `z.flattenError()`. Tài liệu và bài viết cũ dùng Zod 3 với cú pháp `z.string().email()` và `error.flatten()`; cú pháp cũ vẫn chạy nhưng đã bị đánh dấu deprecated. Lưu ý `z.coerce.number()` dùng `Number(x)`, nên chuỗi rỗng `\"\"` thành `0` chứ không báo lỗi."
         ],
         code: {
-          lang: "typescript", file: "src/users/create-user.schema.ts",
+          lang: "typescript",
+          file: "src/users/create-user.schema.ts",
           src: `import { z } from "zod";
 
 export const CreateUserSchema = z.object({
@@ -1140,7 +2025,8 @@ export function parseCreateUser(body: unknown) {
           "Các lựa chọn khác gồm Valibot (nhỏ gọn hơn), ArkType, hoặc `class-validator` trong hệ sinh thái NestJS. Nguyên lý giống nhau: ranh giới nào cũng có schema."
         ],
         code: {
-          lang: "typescript", file: "src/config/env.ts",
+          lang: "typescript",
+          file: "src/config/env.ts",
           src: `import { z } from "zod";
 
 const EnvSchema = z.object({
@@ -1218,7 +2104,8 @@ export const env = EnvSchema.parse(process.env); // sai cấu hình: dừng ngay
           "Nguyên lý tương tự áp dụng cho database: truy vấn không có index là quét toàn bảng O(n), có B-Tree index thì O(log n). Còn lỗi N+1 query là O(n) lần đi-về mạng, mỗi lần tốn vài mili giây, tệ hơn nhiều so với O(n) phép tính trong bộ nhớ."
         ],
         code: {
-          lang: "typescript", file: "src/join.ts",
+          lang: "typescript",
+          file: "src/join.ts",
           src: `type User = { id: string; name: string };
 type Order = { id: string; userId: string };
 
@@ -1299,7 +2186,8 @@ function attachFast(orders: Order[], users: User[]) {
           "Bài Two Sum là minh họa kinh điển cho việc đổi bộ nhớ lấy tốc độ. Cách vét cạn thử mọi cặp là O(n^2). Dùng map lưu các số đã gặp, với mỗi số chỉ cần hỏi 'số bù đã xuất hiện chưa' trong O(1), tổng cộng O(n) thời gian và O(n) bộ nhớ."
         ],
         code: {
-          lang: "typescript", file: "src/hashing.ts",
+          lang: "typescript",
+          file: "src/hashing.ts",
           src: `function twoSum(nums: number[], target: number): [number, number] | null {
   const seen = new Map<number, number>(); // giá trị -> chỉ số
   for (let i = 0; i < nums.length; i++) {
@@ -1368,7 +2256,8 @@ console.log(twoSum([2, 7, 11, 15], 9)); // [0, 1]`
           "Queue là FIFO (vào trước ra trước): thêm ở cuối, lấy ở đầu. Ứng dụng: duyệt BFS, hàng đợi tác vụ, buffer xử lý theo thứ tự. Message queue như RabbitMQ hay BullMQ trên Redis cũng dựa trên ý tưởng này ở quy mô hệ thống."
         ],
         code: {
-          lang: "typescript", file: "src/queue.ts",
+          lang: "typescript",
+          file: "src/queue.ts",
           src: `// array.shift() là O(n). Queue O(1) dùng con trỏ đầu:
 class Queue<T> {
   private items: (T | undefined)[] = [];
@@ -1402,7 +2291,8 @@ class Queue<T> {
           "Trong JS có mẹo gọn: `Map` giữ thứ tự chèn. Khi truy cập, xóa key rồi set lại để đưa nó về cuối. Khi đầy, key đầu tiên trong `map.keys()` chính là key lâu nhất không dùng. Redis cũng có các chính sách loại bỏ kiểu LRU xấp xỉ như `allkeys-lru`."
         ],
         code: {
-          lang: "typescript", file: "src/lru-cache.ts",
+          lang: "typescript",
+          file: "src/lru-cache.ts",
           src: `class LRUCache<K, V> {
   private map = new Map<K, V>();
   constructor(private readonly capacity: number) {}
@@ -1473,7 +2363,8 @@ class Queue<T> {
           "Có hai cách duyệt chính. DFS (theo chiều sâu) đi hết một nhánh rồi mới quay lại, gồm pre-order (node trước con), in-order (trái, node, phải, chỉ có ý nghĩa với cây nhị phân), post-order (con trước node, ví dụ tính tổng dung lượng thư mục). BFS (theo tầng) dùng queue để duyệt từng mức, hợp khi cần in cây theo cấp."
         ],
         code: {
-          lang: "typescript", file: "src/tree.ts",
+          lang: "typescript",
+          file: "src/tree.ts",
           src: `type Category = { name: string; children: Category[] };
 
 // DFS pre-order: in cây danh mục có thụt lề
@@ -1502,7 +2393,8 @@ function count(node: Category): number {
           "Ứng dụng: priority queue cho job (job ưu tiên cao chạy trước), lập lịch theo thời điểm, thuật toán Dijkstra, và bài toán top-K. Tìm 10 sản phẩm bán chạy nhất trong 1 triệu dòng bằng min-heap kích thước 10 tốn O(n log k), rẻ hơn sắp xếp toàn bộ O(n log n). JS không có heap dựng sẵn, bạn tự cài hoặc dùng thư viện."
         ],
         code: {
-          lang: "typescript", file: "src/min-heap.ts",
+          lang: "typescript",
+          file: "src/min-heap.ts",
           src: `class MinHeap {
   private a: number[] = [];
   get size() { return this.a.length; }
@@ -1594,7 +2486,8 @@ function topK(nums: number[], k: number): number[] {
           "BFS duyệt từ đỉnh nguồn theo từng lớp: các đỉnh cách 1 bước, rồi 2 bước. Vì vậy lần đầu tiên BFS chạm tới một đỉnh là theo đường đi ít cạnh nhất. Đây là cách tính 'bạn của bạn' mức 2 hoặc số bước tối thiểu. Với cạnh có trọng số khác nhau, cần Dijkstra (dùng heap). Luôn đánh dấu đỉnh đã thăm để không lặp vô hạn khi có chu trình. Độ phức tạp O(V + E)."
         ],
         code: {
-          lang: "typescript", file: "src/graph.ts",
+          lang: "typescript",
+          file: "src/graph.ts",
           src: `type Graph = Map<string, string[]>;
 
 function shortestPath(g: Graph, start: string, goal: string): string[] | null {
@@ -1625,7 +2518,8 @@ console.log(shortestPath(g, "A", "D")); // ["A", "B", "D"]`
           "Kỹ thuật tô ba màu: trắng (chưa thăm), xám (đang nằm trên đường DFS hiện tại), đen (đã xong). Gặp lại một đỉnh xám nghĩa là có cạnh quay ngược, tức có chu trình. Ứng dụng thực tế: phát hiện phụ thuộc vòng giữa các module hay các job, và topological sort để tìm thứ tự chạy hợp lệ. Graph có chu trình thì không có thứ tự như vậy."
         ],
         code: {
-          lang: "typescript", file: "src/cycle.ts",
+          lang: "typescript",
+          file: "src/cycle.ts",
           src: `function hasCycle(g: Map<string, string[]>): boolean {
   const state = new Map<string, "visiting" | "done">();
   const visit = (n: string): boolean => {
@@ -1698,7 +2592,8 @@ console.log(hasCycle(new Map([["deploy", ["build"]], ["build", ["test"]], ["test
           "Bạn nên viết dạng tìm cận: tìm vị trí đầu tiên thỏa điều kiện. Dạng này vừa trả lời 'có tồn tại không', vừa cho vị trí chèn."
         ],
         code: {
-          lang: "typescript", file: "src/binary-search.ts",
+          lang: "typescript",
+          file: "src/binary-search.ts",
           src: `// Vị trí đầu tiên có arr[i] >= target (lower bound)
 function lowerBound(arr: number[], target: number): number {
   let lo = 0, hi = arr.length;          // khoảng [lo, hi)
@@ -1722,7 +2617,8 @@ console.log([10, 9, 1].sort((a, b) => a - b)); // [1, 9, 10]`
           "Ví dụ: có `n` kiện hàng với khối lượng cho trước, phải chở theo đúng thứ tự trong tối đa `d` ngày; mỗi ngày xe chở được tổng khối lượng tối đa `c`. Tìm `c` nhỏ nhất. Với mỗi `c`, kiểm tra xem có chở xong trong `d` ngày không mất O(n) (chất hàng tham lam, đầy thì sang ngày mới). Nếu `c` chở kịp thì mọi `c` lớn hơn cũng kịp, đó là tính đơn điệu. Tìm `c` bằng binary search trong khoảng từ kiện nặng nhất tới tổng khối lượng `S`, tổng cộng O(n log S). Dạng bài này xuất hiện nhiều trên LeetCode (Koko Eating Bananas, Capacity To Ship Packages Within D Days)."
         ],
         code: {
-          lang: "typescript", file: "src/ship-capacity.ts",
+          lang: "typescript",
+          file: "src/ship-capacity.ts",
           src: `function minCapacity(weights: number[], days: number): number {
   const canShip = (cap: number) => {
     let need = 1, load = 0;
@@ -1790,7 +2686,8 @@ console.log(minCapacity([1, 2, 3, 4, 5, 6, 7, 8, 9, 10], 5)); // 15`
           "Sliding window là biến thể cho bài toán về đoạn con liên tiếp: mở rộng cửa sổ bên phải, thu hẹp bên trái khi vi phạm điều kiện. Mỗi phần tử vào và ra khỏi cửa sổ tối đa một lần nên tổng là O(n). Ý tưởng này chính là nền của rate limiter sliding window: đếm số request trong 60 giây gần nhất."
         ],
         code: {
-          lang: "typescript", file: "src/window.ts",
+          lang: "typescript",
+          file: "src/window.ts",
           src: `// Độ dài chuỗi con dài nhất không có ký tự lặp
 function longestUnique(s: string): number {
   const lastSeen = new Map<string, number>();
@@ -1820,7 +2717,8 @@ console.log(longestUnique("abcabcbb")); // 3`
           "Dynamic programming (DP) áp dụng khi bài toán có các bài toán con chồng lấp: cùng một bài toán con được tính đi tính lại. Lưu kết quả lại (memoization, từ trên xuống) hoặc điền bảng từ nhỏ đến lớn (tabulation, từ dưới lên). Fibonacci đệ quy ngây thơ là O(2^n), có lưu kết quả thành O(n). Quy trình giải DP: xác định trạng thái, công thức chuyển trạng thái, trường hợp cơ sở, rồi thứ tự tính."
         ],
         code: {
-          lang: "typescript", file: "src/dp.ts",
+          lang: "typescript",
+          file: "src/dp.ts",
           src: `// Số cách leo n bậc thang, mỗi lần 1 hoặc 2 bậc (tabulation, O(n) thời gian, O(1) bộ nhớ)
 function climbStairs(n: number): number {
   let a = 1, b = 1;             // ways(0), ways(1)
@@ -1911,7 +2809,8 @@ console.log(climbStairs(5), subsets([1, 2]).length); // 8 4`
           "Kế thừa vẫn hợp lý khi quan hệ 'là một' thật sự rõ ràng và ổn định, ví dụ các lớp lỗi `NotFoundError extends AppError`, hay lớp cơ sở mà framework yêu cầu. Còn lại, hãy nghĩ tới interface cộng composition trước."
         ],
         code: {
-          lang: "typescript", file: "src/notifications/notifier.ts",
+          lang: "typescript",
+          file: "src/notifications/notifier.ts",
           src: `interface Notifier {
   send(to: string, message: string): Promise<void>;
 }
@@ -2009,7 +2908,8 @@ const notifier: Notifier = new RetryingNotifier(new EmailNotifier());`
           "Đó chính là ý tưởng của hexagonal architecture (ports and adapters) và clean architecture: lõi domain không import gì từ framework hay database. Đổi Postgres sang một kho khác, hay thay bằng bản in-memory để test, không phải sửa service."
         ],
         code: {
-          lang: "typescript", file: "src/orders/order.service.ts",
+          lang: "typescript",
+          file: "src/orders/order.service.ts",
           src: `// Port: do lõi nghiệp vụ định nghĩa
 export interface OrderRepository {
   findById(id: string): Promise<Order | null>;
@@ -2101,7 +3001,8 @@ export class OrderService {
           "Khi thấy chuỗi `if/else` hay `switch` chọn cách tính toán theo loại và danh sách loại tăng dần, đó là dấu hiệu cần Strategy. Mỗi cách tính là một đối tượng riêng, test riêng. Thêm hãng vận chuyển mới là thêm một strategy và đăng ký vào map, không sửa code cũ (đúng tinh thần Open/Closed)."
         ],
         code: {
-          lang: "typescript", file: "src/shipping/shipping.ts",
+          lang: "typescript",
+          file: "src/shipping/shipping.ts",
           src: `interface ShippingStrategy {
   calculate(weightKg: number, distanceKm: number): number; // VND
 }
@@ -2186,7 +3087,8 @@ console.log(shippingFee("standard", 1.2, 25, 200_000)); // 31000`
           "Bạn không cần framework để làm DI. Constructor injection cộng một file `main.ts` lắp ráp các đối tượng là đủ cho dự án nhỏ và giúp bạn hiểu rõ cơ chế."
         ],
         code: {
-          lang: "typescript", file: "src/users/user.service.test.ts",
+          lang: "typescript",
+          file: "src/users/user.service.test.ts",
           src: `import { describe, it, expect } from "vitest";
 
 interface UserRepository {
@@ -2224,7 +3126,8 @@ describe("UserService.register", () => {
           "Interface của TypeScript biến mất lúc chạy nên Nest không dùng nó làm khóa được. Khi muốn tiêm theo abstraction, bạn dùng một token (string hoặc Symbol) với `@Inject(TOKEN)` và khai báo `useClass` hoặc `useValue` trong module. Trong test, `Test.createTestingModule` cho phép ghi đè provider bằng bản giả."
         ],
         code: {
-          lang: "typescript", file: "src/users/users.module.ts",
+          lang: "typescript",
+          file: "src/users/users.module.ts",
           src: `import { Inject, Injectable, Module } from "@nestjs/common";
 
 export const USER_REPO = Symbol("USER_REPO");
@@ -2300,7 +3203,8 @@ export class UsersModule {}`
           "Function composition là ghép các hàm nhỏ thành pipeline: đầu ra của hàm này là đầu vào của hàm kế tiếp. Mỗi bước nhỏ, dễ đặt tên và test riêng."
         ],
         code: {
-          lang: "typescript", file: "src/pricing.ts",
+          lang: "typescript",
+          file: "src/pricing.ts",
           src: `type Cart = { items: { price: number; qty: number }[]; coupon?: string };
 
 // Các hàm thuần: không I/O, không mutate
@@ -2384,7 +3288,8 @@ console.log(total({ items: [{ price: 100_000, qty: 2 }], coupon: "SALE10" })); /
           "Code smell là dấu hiệu bề mặt gợi ý vấn đề thiết kế sâu hơn. Nó không phải bug, nhưng làm code khó thay đổi. Các smell phổ biến: hàm dài hàng trăm dòng, class ôm quá nhiều việc (god class), code trùng lặp, danh sách tham số dài, dùng primitive cho khái niệm nghiệp vụ (tiền, email chỉ là `string` và `number` trần), `switch` theo kiểu lặp lại ở nhiều nơi, và shotgun surgery: một thay đổi nhỏ phải sửa ở mười file."
         ],
         code: {
-          lang: "typescript", file: "src/refactor-example.ts",
+          lang: "typescript",
+          file: "src/refactor-example.ts",
           src: `type User = { active: boolean; emailVerified: boolean; plan: string };
 
 // Trước: if lồng nhau, magic value
@@ -2446,100 +3351,6 @@ function canExport(user: User | null): boolean {
         options: ["Hàm quá ngắn nên cần gộp thêm logic", "Side effect ẩn: tên không cho biết hàm ghi dữ liệu", "Hàm cần thêm tham số để nhận `lastSeenAt`", "Hàm nên dùng generic để trả về mọi entity"],
         answer: 1,
         explain: "Người gọi `getUser` mong đợi một thao tác đọc. Việc ghi ẩn gây bất ngờ, ví dụ khi gọi hàm này trong job báo cáo. Hãy tách thành hàm riêng có tên rõ."
-      }
-    ]
-  },
-
-  "p01.m0.t7": {
-    videos: [
-      { id: "oYbldfGTJ1o", title: "Hướng dẫn sử dụng debugger, fix bug Siêu Nhanh Siêu Hiệu Quả (Có demo)", channel: "Phạm Huy Hoàng", lang: "vi", minutes: 9, embed: true },
-      { id: "2oFKNL7vYV8", title: "Getting started with Node.js debugging in VS Code", channel: "Visual Studio Code", lang: "en", minutes: 8, embed: true }
-    ],
-    "sections": [
-      {
-        "h": "Debug là kỹ năng, không phải may mắn",
-        "p": [
-          "Lập trình viên mới thường sửa lỗi bằng cách đoán rồi thử. Cách làm chuyên nghiệp là thu hẹp phạm vi: tái hiện lỗi ổn định, đọc thông báo lỗi, xác định dòng code gây lỗi, đặt giả thuyết và kiểm chứng từng cái một.",
-          "Quy trình ngắn gọn: (1) tái hiện được lỗi, (2) đọc kỹ thông báo và stack trace, (3) thu hẹp bằng breakpoint hoặc log, (4) sửa, (5) viết test để lỗi không quay lại."
-        ]
-      },
-      {
-        "h": "Đọc stack trace",
-        "p": [
-          "Stack trace liệt kê chuỗi hàm đang được gọi tại thời điểm lỗi, dòng trên cùng là nơi lỗi được ném ra. Hãy đọc tên lỗi và thông báo trước (ví dụ `TypeError: Cannot read properties of undefined (reading 'id')`), rồi tìm dòng đầu tiên thuộc code của bạn chứ không phải của thư viện trong node_modules.",
-          "Với TypeScript, số dòng trong stack trace là của file JavaScript đã biên dịch. Chạy Node với cờ `--enable-source-maps` để stack trace trỏ về đúng dòng trong file .ts."
-        ],
-        "code": {
-          "lang": "text",
-          "file": "stack trace",
-          "src": "TypeError: Cannot read properties of undefined (reading 'id')\n    at getOwnerId (/app/src/orders/order.service.ts:42:25)   <- code của bạn: bắt đầu từ đây\n    at OrderController.show (/app/src/orders/order.controller.ts:18:30)\n    at /app/node_modules/@nestjs/core/router/router-execution-context.js:38:29"
-        }
-      },
-      {
-        "h": "Dùng debugger thay vì console.log tràn lan",
-        "p": [
-          "Breakpoint cho phép dừng chương trình tại một dòng, xem giá trị mọi biến, rồi chạy từng bước. Trong VS Code, mở JavaScript Debug Terminal và chạy lệnh như bình thường, debugger sẽ tự gắn vào tiến trình Node.",
-          "Chạy `node --inspect` để Node mở cổng debug tại 127.0.0.1:9229, rồi mở `chrome://inspect` trong Chrome. Cờ `--inspect-brk` dừng ngay dòng đầu tiên, hữu ích khi lỗi xảy ra lúc khởi động. Tài liệu Node.js cảnh báo không bao giờ mở cổng debug ra địa chỉ công khai (0.0.0.0), vì ai kết nối được cũng có thể chạy code tuỳ ý trên máy."
-        ],
-        "code": {
-          "lang": "bash",
-          "file": "terminal",
-          "src": "# Dừng ở dòng đầu, gắn Chrome DevTools qua chrome://inspect\nnode --inspect-brk --enable-source-maps dist/main.js\n\n# Trong code, câu lệnh debugger đóng vai trò breakpoint khi có debugger đang gắn\n# function total(items) { debugger; return items.reduce(...) }"
-        }
-      },
-      {
-        "h": "Chiến thuật khi bế tắc",
-        "p": [
-          "Thu nhỏ bài toán: bỏ bớt code cho tới khi có đoạn ngắn nhất vẫn gây lỗi. Nếu lỗi mới xuất hiện sau một loạt commit, dùng `git bisect` để tìm commit gây lỗi bằng tìm kiếm nhị phân.",
-          "Khi hỏi người khác hoặc tra cứu, hãy đưa thông báo lỗi nguyên văn, phiên bản công cụ, đoạn code tối thiểu tái hiện lỗi và những gì bạn đã thử. Câu hỏi rõ ràng thường tự dẫn bạn tới lời giải."
-        ]
-      }
-    ],
-    "summary": [
-      "Tái hiện lỗi trước, sau đó mới sửa",
-      "Đọc tên lỗi, thông báo và dòng đầu tiên thuộc code của bạn trong stack trace",
-      "Dùng breakpoint hoặc node --inspect để xem trạng thái thay vì đoán",
-      "Bật --enable-source-maps để stack trace trỏ đúng file TypeScript",
-      "Viết test cho lỗi vừa sửa để nó không quay lại"
-    ],
-    "pitfalls": [
-      "Sửa nhiều chỗ cùng lúc nên không biết thay đổi nào thật sự sửa được lỗi",
-      "Chỉ đọc dòng cuối của stack trace, vốn thường nằm trong thư viện, thay vì tìm dòng thuộc code của mình",
-      "Mở cổng debug `--inspect=0.0.0.0` trên server, để lộ quyền chạy code tuỳ ý"
-    ],
-    "quiz": [
-      {
-        "q": "Khi đọc stack trace, bạn nên tìm gì trước tiên sau tên lỗi và thông báo?",
-        "options": [
-          "Dòng cuối cùng của stack trace",
-          "Dòng đầu tiên thuộc code của dự án",
-          "Dòng đầu tiên nằm trong node_modules",
-          "Dòng có số thứ tự nhỏ nhất trong file"
-        ],
-        "answer": 1,
-        "explain": "Dòng đầu tiên thuộc code của bạn thường là nơi cần sửa. Các dòng trong node_modules là thư viện gọi tiếp và hiếm khi là nguyên nhân."
-      },
-      {
-        "q": "Cờ nào làm Node dừng ngay trước dòng code đầu tiên để bạn gắn debugger?",
-        "options": [
-          "--inspect",
-          "--enable-source-maps",
-          "--inspect-brk",
-          "--trace-warnings"
-        ],
-        "answer": 2,
-        "explain": "--inspect-brk mở cổng debug và dừng ở dòng đầu. --inspect chỉ mở cổng mà không dừng, còn --enable-source-maps chỉ ảnh hưởng tới stack trace."
-      },
-      {
-        "q": "Lỗi mới xuất hiện sau 40 commit và bạn không biết commit nào gây ra. Cách hiệu quả nhất là gì?",
-        "options": [
-          "Revert lần lượt từng commit từ mới nhất",
-          "Đọc lại toàn bộ diff của 40 commit",
-          "Dùng git bisect để tìm theo kiểu nhị phân",
-          "Tạo nhánh mới và viết lại tính năng"
-        ],
-        "answer": 2,
-        "explain": "git bisect chia đôi khoảng commit sau mỗi lần kiểm tra, nên chỉ cần khoảng 6 lần thử để tìm ra commit gây lỗi trong 40 commit."
       }
     ]
   }

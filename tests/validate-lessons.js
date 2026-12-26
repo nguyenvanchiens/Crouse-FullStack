@@ -74,6 +74,11 @@ for (const pid of ids) {
       if (!isStr(q.explain)) err(`${k}.quiz[${i}]: thiếu explain`);
     });
   }
+  // Quiz không được lộ đáp án qua độ dài
+  const all = expected.flatMap(([k]) => (L[k]?.quiz || []).map((q, i) => ({ k: `${k}.quiz[${i}]`, me: q.options?.[q.answer]?.length || 0, max: Math.max(0, ...(q.options || []).filter((_, j) => j !== q.answer).map((o) => o.length)) })));
+  all.filter((x) => x.me > x.max * 1.25 && x.me - x.max > 6).forEach((x) => err(`${x.k}: đáp án đúng dài hơn hẳn (${x.me} so với ${x.max} ký tự)`));
+  const longest = all.filter((x) => x.me > x.max).length;
+  if (longest > all.length * 0.4) err(`${longest}/${all.length} câu có đáp án đúng là lựa chọn dài nhất (tối đa 40%)`);
   console.log(`  ${done}/${expected.length} bài, khoảng ${words} từ (trung bình ${done ? Math.round(words / done) : 0} từ/bài)`);
 }
 console.log(errors ? `\n${errors} lỗi` : '\nOK, không có lỗi');

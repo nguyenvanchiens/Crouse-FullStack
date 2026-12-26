@@ -30,7 +30,8 @@ Object.assign(window.LESSON_CONTENT, {
       {
         h: "Ví dụ: cùng một pipeline, khác ở cổng duyệt",
         p: [
-          "Trong GitHub Actions, khác biệt giữa Delivery và Deployment thường chỉ nằm ở cấu hình environment. Nếu environment `production` có Required reviewers, pipeline dừng lại chờ duyệt (Delivery). Bỏ quy tắc đó thì pipeline chạy thẳng tới production (Deployment). Environment là một cấu hình trong Settings của repo, gom secret và quy tắc bảo vệ cho một môi trường deploy; bài về secret và environment sẽ nói kỹ. Lưu ý: với repo private, Required reviewers chỉ có trên gói GitHub Enterprise."
+          "Trong GitHub Actions, khác biệt giữa Delivery và Deployment thường chỉ nằm ở cấu hình environment. Nếu environment `production` có Required reviewers, pipeline dừng lại chờ duyệt (Delivery). Bỏ quy tắc đó thì pipeline chạy thẳng tới production (Deployment). Environment là một cấu hình trong Settings của repo, gom secret và quy tắc bảo vệ cho một môi trường deploy; bài về secret và environment sẽ nói kỹ.",
+          "Trước khi bắt đầu: hãy làm toàn bộ thực hành của chương này trên một repo public. Repo public dùng được runner miễn phí, ruleset bảo vệ nhánh, environment có người duyệt, artifact attestations và CodeQL. Repo private gói Free thiếu gần hết các thứ đó, nên bạn làm đúng hướng dẫn mà nút duyệt không hiện ra."
         ],
         code: {
           lang: "yaml",
@@ -71,6 +72,7 @@ jobs:
       {
         h: "Nên chọn cái nào",
         p: [
+          "Tình huống hay gặp: một đội 5 người merge xong là lên production ngay, test chỉ phủ phần tính tiền. Một PR sửa email làm hỏng đăng nhập, cả công ty biết qua khách hàng. Họ không cần bỏ tự động hoá, họ cần lùi một bước về Delivery (thêm người duyệt và smoke test) cho tới khi có cảnh báo tỷ lệ lỗi.",
           "Hầu hết đội nên bắt đầu với CI thật tốt rồi tiến tới Continuous Delivery. Continuous Deployment chỉ an toàn khi bạn có test tự động đáng tin cậy, giám sát và cảnh báo tốt, có feature flag và rollback nhanh. Ở các lĩnh vực có quy định chặt như ngân hàng, bước duyệt tay thường là yêu cầu bắt buộc, nên Continuous Delivery là điểm dừng hợp lý."
         ]
       }
@@ -88,22 +90,22 @@ jobs:
     ],
     quiz: [
       {
-        q: "Điểm khác biệt chính giữa Continuous Delivery và Continuous Deployment là gì?",
-        options: ["Delivery bỏ qua test tự động, còn Deployment chạy đủ test","Deployment tự lên production, không có bước duyệt tay","Delivery chỉ dành cho mobile, Deployment dành cho web","Deployment không cần build artifact trước khi phát hành"],
+        q: "Đội A: main xanh thì image tự lên staging, trưởng nhóm bấm duyệt mới lên production. Đội A đang làm gì?",
+        options: ["Continuous Deployment, vì bước lên staging tự chạy","Continuous Delivery, vì production còn chờ một lần duyệt","Chỉ là CI, vì vẫn còn người tham gia vào quy trình","Chưa phải CD, vì mỗi lần release đều cần người bấm"],
         answer: 1,
-        explain: "Cả hai đều build, test và giữ main ở trạng thái release được. Khác biệt là Deployment bỏ bước duyệt tay trước production. Các đáp án còn lại mô tả sai cả hai khái niệm."
+        explain: "Mọi commit trên main đã sẵn sàng phát hành, chỉ còn một quyết định của người: đó là Delivery. Deployment phải tự lên cả production. Có người duyệt không làm mất tính CD."
       },
       {
-        q: "Mục tiêu cốt lõi của CI là gì?",
-        options: ["Deploy lên production ít nhất mỗi giờ một lần","Thay thế hoàn toàn bước code review thủ công","Phát hiện lỗi tích hợp sớm nhờ merge và test thường xuyên","Giảm bớt số lượng test để pipeline chạy nhanh hơn"],
+        q: "Repo có job build chạy lúc 2 giờ sáng, còn mỗi lập trình viên giữ nhánh riêng ba tuần mới merge. Nhận xét nào đúng?",
+        options: ["Đã có CI vì build và test chạy tự động mỗi ngày","Đã có CI vì mỗi người có nhánh riêng, không đụng nhau","Chưa có CI vì code của mọi người không được tích hợp thường xuyên","Chưa có CI vì job phải chạy trên máy chủ riêng của công ty"],
         answer: 2,
-        explain: "CI giúp phát hiện lỗi khi thay đổi còn nhỏ. CI không thay code review, không bắt buộc deploy production và càng không giảm test."
+        explain: "CI là thói quen tích hợp, không phải là có một máy chạy test. Build đêm chỉ kiểm code đã merge; ba tuần code riêng vẫn dồn thành một lần merge lớn."
       },
       {
-        q: "Trong GitHub Actions, cách phổ biến để biến pipeline thành Continuous Delivery là gì?",
-        options: ["Xoá job deploy khỏi workflow","Chạy job deploy theo lịch schedule","Dùng matrix build cho job deploy","Đặt Required reviewers cho environment"],
+        q: "Job `deploy-production` đang chạy thẳng sau khi test xanh. Muốn có một người xem lại trước, sửa ở đâu là đủ?",
+        options: ["Thêm `if: github.actor == 'truong-nhom'` vào job deploy","Đổi trigger của cả workflow sang `schedule` lúc 9 giờ sáng","Thêm `needs: review` trỏ tới một job chỉ in ra lời nhắc","Khai báo `environment: production` và bật Required reviewers"],
         answer: 3,
-        explain: "Required reviewers khiến job dùng environment production phải chờ người duyệt. Schedule và matrix không liên quan tới cổng duyệt; xoá job deploy thì không còn CD."
+        explain: "Required reviewers làm job dừng lại tới khi có người duyệt, và GitHub ghi lại ai duyệt. Điều kiện theo `github.actor` chỉ xét người kích hoạt, không tạo bước duyệt; job in lời nhắc luôn xanh."
       }
     ]
   },
@@ -192,8 +194,21 @@ jobs:
         h: "Pipeline cho PR khác pipeline cho main",
         p: [
           "Không phải stage nào cũng chạy ở mọi sự kiện. Với pull request, pipeline chạy lint, test, build image (không push) và scan để trả lời câu hỏi: thay đổi này có an toàn để merge không. Với push lên main, pipeline chạy đầy đủ: build, scan, publish, deploy staging, deploy production.",
-          "Cách làm phổ biến là dùng điều kiện `if: github.event_name == 'push'` cho các job publish và deploy, như ví dụ Lab 03. PR từ fork không nhận secret, nên mọi bước cần secret phải nằm ở pipeline của main."
-        ]
+          "Cách làm phổ biến: job image chạy ở cả hai sự kiện, còn điều kiện `if: github.event_name == 'push'` đặt ở bước đăng nhập registry, bước push và các job deploy. Lab 03 làm đúng như vậy. Nếu chặn cả job image ở PR, một Dockerfile hỏng chỉ lộ ra sau khi đã merge. PR từ fork không nhận secret, nên mọi bước cần secret phải nằm ở pipeline của main.",
+          "Trước khi viết YAML, vẽ sơ đồ ra giấy và trả lời đủ năm câu: sự kiện nào kích hoạt, job nào chạy ở PR, image được tạo ra ở đúng chỗ nào, chỗ nào chờ người duyệt, khi hỏng thì quay về bằng gì."
+        ],
+        code: {
+          lang: "text",
+          file: "sơ đồ mẫu",
+          src: `PR vào main:   lint ─┐
+               test ─┴─> image (build + scan, KHÔNG push)      => cho phép merge hay không
+
+push lên main: lint ─┐
+               test ─┴─> image (build + scan + push :<sha>)    <- image chỉ sinh ra ở đây
+                              └─> staging + smoke test
+                                      └─> [người duyệt] ─> production + smoke test
+                                                               └─ lỗi ─> deploy lại :<sha cũ>`
+        }
       }
     ],
     summary: [
@@ -209,22 +224,22 @@ jobs:
     ],
     quiz: [
       {
-        q: "Vì sao lint và type-check thường được đặt ở đầu pipeline?",
-        options: ["Vì chúng bắt buộc phải chạy trên production","Vì chúng là bước tạo ra Docker image","Vì GitHub yêu cầu thứ tự như vậy","Vì chúng nhanh, rẻ và báo lỗi sớm"],
+        q: "Pipeline mất 25 phút vì build image chạy trước, lint chạy cuối. Đa số lần đỏ là lỗi lint. Sửa gì có lợi nhất?",
+        options: ["Bỏ hẳn lint khỏi CI, chỉ chạy trên máy lập trình viên","Tăng cấu hình runner để build image nhanh gấp đôi","Gộp lint vào Dockerfile để chỉ còn một job duy nhất","Cho lint và test chạy đầu tiên, build image đợi cả hai"],
         answer: 3,
-        explain: "Nguyên tắc là fail fast: bước nhanh chạy trước để phản hồi sớm. Lint không tạo image và không có quy định nào của GitHub buộc thứ tự này."
+        explain: "Bước nhanh, rẻ và hay bắt lỗi phải đứng đầu để người viết biết sau một hai phút. Runner mạnh hơn vẫn bắt họ chờ build xong mới thấy lỗi lint; bỏ lint thì mất luôn cổng chặn."
       },
       {
-        q: "Scan image nên đặt ở đâu so với bước push lên registry?",
-        options: ["Sau khi push", "Trước khi push", "Chỉ chạy trên production", "Không cần scan nếu test đã xanh"],
+        q: "Trivy chạy sau bước `docker push` và vừa báo CRITICAL, job đỏ. Hậu quả nào còn lại dù pipeline đã dừng?",
+        options: ["Không có, vì job đỏ thì registry tự xoá image vừa đẩy","Image lỗi đã nằm trên registry, ai cũng kéo về chạy được","Trivy sẽ chặn mọi lần kéo image đó từ các máy chủ khác","Lần chạy sau phải build lại từ đầu do cache đã bị xoá"],
         answer: 1,
-        explain: "Scan trước khi push để image có lỗ hổng nghiêm trọng không bao giờ lên registry. Test xanh không nói gì về CVE trong base image."
+        explain: "Registry không biết gì về kết quả của job. Muốn image lỗi không bao giờ lên đó thì phải quét trước khi push. Trivy chỉ báo cáo, không canh cửa registry."
       },
       {
-        q: "Trong GitHub Actions, từ khoá nào tạo phụ thuộc giữa các job?",
-        options: ["depends_on", "after", "needs", "stage"],
-        answer: 2,
-        explain: "`needs` khai báo job phải chờ job khác thành công. `depends_on` là của Docker Compose, `stage` là khái niệm của GitLab CI."
+        q: "Job `image` có `needs: [lint]` nhưng quên `test`. Chuyện gì xảy ra khi test đỏ?",
+        options: ["Image vẫn được build và đẩy, vì job chỉ chờ thứ nó khai báo","Image không chạy, vì một job đỏ thì cả workflow dừng lại","GitHub báo lỗi cú pháp vì thiếu một job trong `needs`","Image chờ tới khi có người chạy lại job test thành công"],
+        answer: 0,
+        explain: "`needs` chỉ xét các job được liệt kê. Job độc lập vẫn chạy khi job khác đỏ, dù cuối cùng cả run bị đánh dấu thất bại thì image cũng đã lên registry."
       }
     ]
   },
@@ -237,8 +252,22 @@ jobs:
       {
         h: "Trunk-based development là gì",
         p: [
-          "Trunk-based development là cách làm việc mà mọi người tích hợp code vào một nhánh chính (trunk, thường là `main`) nhiều lần mỗi ngày. Nhánh tính năng nếu có thì sống rất ngắn, thường dưới một đến hai ngày. Đây chính là điều kiện để CI đúng nghĩa: nếu không merge thường xuyên thì không có tích hợp liên tục.",
-          "Trái ngược là mô hình nhánh sống dài như GitFlow với các nhánh develop, release, feature kéo dài nhiều tuần. Mô hình đó hợp với phần mềm phát hành theo phiên bản đóng gói, nhưng với dịch vụ web deploy liên tục, nó tạo ra merge lớn, xung đột nhiều và release chậm."
+          "Chương nền tảng đã giới thiệu trunk-based: mọi người merge vào `main` nhiều lần mỗi ngày, nhánh sống dưới một hai ngày. Bài này trả lời phần khó: tính năng cần ba tuần thì merge mỗi ngày bằng cách nào mà người dùng không thấy đồ dở dang.",
+          "Quy tắc duy nhất phải giữ: sau mỗi lần merge, `main` vẫn deploy được ngay. Nếu bạn chưa dám bấm deploy sau PR của mình thì PR đó chưa đúng."
+        ]
+      },
+      {
+        h: "Ví dụ: thay cổng thanh toán trong sáu PR",
+        p: [
+          "Việc này làm trên một nhánh thì mất ba tuần rồi merge 4.000 dòng. Chia theo thứ tự dưới đây, mỗi PR dưới 300 dòng và `main` luôn deploy được. Để ý hai mốc: flag có trước mọi code mới, và code cũ chỉ bị xoá khi flag đã bật 100% đủ lâu."
+        ],
+        list: [
+          "Tách interface `PaymentGateway`, cổng cũ là bản cài đặt duy nhất. Hành vi không đổi.",
+          "Thêm flag `new-gateway`, mặc định tắt, có test cho cả hai trạng thái.",
+          "Thêm bản cài đặt cổng mới phía sau flag, chia thành vài PR nếu lớn.",
+          "Bật cho nhân viên nội bộ, rồi 5%, 25%, 100%. Đây là đổi cấu hình, không phải deploy.",
+          "Sau hai tuần ổn định: xoá bản cài đặt cũ.",
+          "Xoá flag và nhánh điều kiện."
         ]
       },
       {
@@ -284,22 +313,22 @@ async checkout(userId: string, cart: Cart) {
     ],
     quiz: [
       {
-        q: "Trong trunk-based development, nhánh tính năng thường sống bao lâu?",
-        options: ["Vài tháng, theo chu kỳ release","Đến khi có release lớn tiếp theo","Thường dưới một đến hai ngày","Không bao giờ được merge vào main"],
+        q: "PR đổi luồng đăng ký cần thêm bốn ngày nữa mới xong. Nhánh đã sống hai ngày. Làm gì hợp với trunk-based?",
+        options: ["Giữ nhánh tới khi xong hẳn để reviewer thấy toàn cảnh","Tạo nhánh develop chung cho cả đội rồi merge vào đó","Tách phần đã chạy được, che sau flag tắt rồi merge hôm nay","Merge luôn phần dở, ghi chú trong code là chưa dùng được"],
         answer: 2,
-        explain: "Nhánh ngắn là cốt lõi của trunk-based. Nhánh sống hàng tháng hoặc chờ release là đặc điểm của mô hình nhánh dài."
+        explain: "Phần xong được tích hợp ngay, người dùng không thấy vì flag tắt. Nhánh develop chỉ dời chỗ tích hợp muộn sang nhánh khác; merge đồ dở không che thì `main` hết deploy được."
       },
       {
-        q: "Làm sao merge tính năng chưa hoàn thiện vào main mà không ảnh hưởng người dùng?",
-        options: ["Comment code lại", "Ẩn sau feature flag đang tắt", "Tắt CI cho PR đó", "Push thẳng lên main"],
-        answer: 1,
-        explain: "Feature flag cho phép code nằm trên main và được deploy nhưng không kích hoạt. Tắt CI hoặc push thẳng phá vỡ cổng kiểm tra; comment code thì code không được build và test."
-      },
-      {
-        q: "Merge queue giải quyết vấn đề gì?",
-        options: ["Kiểm tra PR trên main mới nhất trước khi merge","Tự động sinh test cho các PR mới","Thay thế bước code review của đồng đội","Giảm dung lượng lịch sử của repo"],
+        q: "Bạn merge code chưa xong mà người dùng không bị ảnh hưởng. Cách nào vẫn giữ được lợi ích của CI?",
+        options: ["Đặt sau flag mặc định tắt, có test cho cả bật và tắt","Chú thích cả khối code mới để trình biên dịch bỏ qua","Đánh dấu bỏ qua test của phần mới cho tới khi hoàn thiện","Để file mới ngoài thư mục `src` nên không được build"],
         answer: 0,
-        explain: "Khi nhiều PR merge liên tục, một PR xanh trên main cũ vẫn có thể làm hỏng main mới. Merge queue test lại PR trên main mới nhất. Nó không viết test hay thay review."
+        explain: "Code sau flag vẫn được biên dịch, lint và test ở mỗi lần push. Ba cách còn lại giấu code khỏi CI, nên ngày bật lên mới biết nó hỏng."
+      },
+      {
+        q: "Hai PR đều xanh riêng lẻ, merge lần lượt thì `main` đỏ vì một PR đổi tên hàm mà PR kia đang gọi. Công cụ nào chặn được?",
+        options: ["CODEOWNERS buộc hai người duyệt cho mỗi PR","Merge queue test từng PR trên `main` mới nhất","Bật cache để hai PR dùng chung kết quả test","Yêu cầu squash merge để mỗi PR là một commit"],
+        answer: 1,
+        explain: "Merge queue ghép PR với `main` mới nhất (và các PR đứng trước) rồi chạy lại check trước khi merge. Người duyệt khó thấy xung đột ngữ nghĩa kiểu này; squash và cache không test tổ hợp hai PR."
       }
     ]
   },
@@ -315,13 +344,67 @@ async checkout(userId: string, cart: Cart) {
           "Đây cũng là một biện pháp bảo mật: nếu tài khoản một developer bị chiếm, kẻ tấn công không thể lặng lẽ push mã độc lên main mà không có ai duyệt."
         ],
         list: [
-          "Require a pull request before merging, tối thiểu 1 approval.",
+          "Require a pull request before merging, tối thiểu 1 approval khi có đồng đội.",
           "Require status checks to pass: chọn đúng tên các job CI quan trọng.",
           "Require branches to be up to date hoặc dùng merge queue.",
           "Chặn force push và xoá nhánh.",
           "Require review from Code Owners cho những thư mục nhạy cảm.",
           "Không cho phép bypass, hoặc giới hạn người được bypass."
         ]
+      },
+      {
+        h: "Khi học một mình",
+        p: [
+          "GitHub không cho tác giả tự approve PR của mình. Nếu bạn đặt 1 approval, tắt bypass và repo chỉ có một người, bạn tự khoá mình ngoài cửa: mọi PR đứng im ở \"Review required\". Hãy đặt 0 approval nhưng vẫn bắt buộc PR và check CI. Có đồng đội thì nâng lên 1.",
+          "Ruleset và branch protection dùng được trên repo public với mọi gói; repo private cần gói Pro hoặc Team trở lên. Merge queue chỉ có ở repo thuộc tổ chức."
+        ],
+        code: {
+          lang: "json",
+          file: "ruleset-main.json",
+          src: `{
+  "name": "bao-ve-main",
+  "target": "branch",
+  "enforcement": "active",
+  "bypass_actors": [],
+  "conditions": { "ref_name": { "include": ["~DEFAULT_BRANCH"], "exclude": [] } },
+  "rules": [
+    { "type": "deletion" },
+    { "type": "non_fast_forward" },
+    {
+      "type": "pull_request",
+      "parameters": {
+        "required_approving_review_count": 0,
+        "dismiss_stale_reviews_on_push": true,
+        "require_code_owner_review": false,
+        "require_last_push_approval": false,
+        "required_review_thread_resolution": true
+      }
+    },
+    {
+      "type": "required_status_checks",
+      "parameters": {
+        "strict_required_status_checks_policy": true,
+        "required_status_checks": [{ "context": "test" }]
+      }
+    }
+  ]
+}`
+        }
+      },
+      {
+        h: "Áp dụng và thử xem có chặn thật không",
+        p: [
+          "Lưu ruleset thành file để review được như code. `non_fast_forward` là luật chặn force push, `deletion` chặn xoá nhánh. Sau khi áp dụng, cố tình push thẳng: phải bị từ chối. Quy tắc chưa từng chặn ai thì coi như chưa có."
+        ],
+        code: {
+          lang: "bash",
+          file: "terminal",
+          src: `gh api -X POST repos/<tài-khoản>/task-api/rulesets --input ruleset-main.json
+
+git commit --allow-empty -m "test: push thẳng"
+git push origin main     # phải bị từ chối, thông báo có "GH013: Repository rule violations"
+git reset --hard origin/main`
+        }
       },
       {
         h: "CODEOWNERS: đúng người review đúng chỗ",
@@ -380,27 +463,28 @@ jobs:
     ],
     pitfalls: [
       "Cho admin bypass rule: sự cố thường xảy ra đúng lúc vội và bypass.",
+      "Đặt 1 approval trên repo chỉ có mình bạn: không ai duyệt được, PR kẹt ở \"Review required\" và bạn sẽ tắt luôn cả bộ quy tắc.",
       "Đổi tên job CI nhưng quên cập nhật tên check bắt buộc, khiến mọi PR bị treo.",
       "Dùng `paths` filter cho workflow có check bắt buộc: PR không chạm path đó sẽ không merge được."
     ],
     quiz: [
       {
-        q: "Required status check trong GitHub khớp với cái gì của GitHub Actions?",
-        options: ["Tên file workflow", "Tên check, thường là tên job", "Tên nhánh", "Tên runner"],
+        q: "Bạn đổi tên job `test` thành `unit-test`. Từ đó mọi PR đứng ở \"Expected, waiting for status to be reported\". Vì sao?",
+        options: ["Workflow mới chưa được chạy lần nào trên nhánh main","Quy tắc vẫn đợi check tên `test`, tên này không còn ai báo","Runner của GitHub cần vài giờ để nhận ra tên job mới","File workflow phải trùng tên với job thì check mới hiện"],
         answer: 1,
-        explain: "Rule chọn theo tên check mà job báo về. Tên file workflow, nhánh hay runner không phải là thứ được so khớp."
+        explain: "Required check khớp theo tên check, với Actions là tên job. Tên cũ không còn job nào báo về nên chờ mãi. Tên file workflow không tham gia vào việc khớp."
       },
       {
-        q: "Vì sao nên dùng CODEOWNERS cho thư mục `.github/workflows/`?",
-        options: ["Để workflow chạy nhanh hơn trên runner","Vì GitHub bắt buộc mọi repo phải có","Vì workflow chạm tới secret nên cần team platform duyệt","Để tự tắt CI với các PR sửa workflow"],
-        answer: 2,
-        explain: "Sửa workflow có thể làm lộ secret hoặc bỏ qua các cổng kiểm tra, nên cần người có chuyên môn duyệt. CODEOWNERS không ảnh hưởng tốc độ và không bắt buộc."
-      },
-      {
-        q: "Bạn bật merge queue nhưng PR trong hàng đợi không bao giờ có kết quả check. Nguyên nhân khả dĩ nhất?",
-        options: ["Thiếu trigger `merge_group` trong workflow", "Thiếu `workflow_dispatch`", "Runner hết dung lượng", "Chưa tạo tag"],
+        q: "Vì sao nên bắt nhóm platform duyệt mọi thay đổi trong `.github/workflows/`?",
+        options: ["Vì sửa workflow có thể lấy secret hoặc bỏ cổng kiểm tra","Vì GitHub chỉ cho chủ sở hữu CODEOWNERS sửa file YAML","Vì workflow sai cú pháp sẽ làm hỏng lịch sử của nhánh main","Vì chỉ nhóm platform mới có quyền chạy workflow trên PR"],
         answer: 0,
-        explain: "Merge queue tạo sự kiện `merge_group`; workflow không lắng nghe sự kiện này thì không chạy. Các lựa chọn khác không liên quan trực tiếp."
+        explain: "Workflow chạy với secret và token của repo, nên một dòng YAML đủ để gửi secret ra ngoài hoặc bỏ bước quét. CODEOWNERS không cấm ai sửa, nó chỉ buộc đúng người phải duyệt."
+      },
+      {
+        q: "Bật merge queue xong, PR vào hàng đợi nhưng check `test` không bao giờ chạy. Sửa gì?",
+        options: ["Thêm `workflow_dispatch` để chạy tay từng PR trong hàng","Tăng số runner chạy song song cho repo","Thêm sự kiện `merge_group` vào khối `on:`","Bỏ `test` khỏi danh sách check bắt buộc"],
+        answer: 2,
+        explain: "Hàng đợi tạo sự kiện `merge_group`; workflow chỉ nghe `pull_request` thì không được gọi. Bỏ check khỏi danh sách làm hàng đợi chạy được nhưng mất luôn cổng chặn."
       }
     ]
   },
@@ -428,7 +512,8 @@ jobs:
       {
         h: "Ví dụ: truyền cùng một tag qua các job",
         p: [
-          "Job build xuất ra tag qua `outputs`. Job deploy staging và production nhận đúng tag đó. Không có bước `docker build` nào trong các job deploy."
+          "Job build xuất ra tên image đầy đủ qua `outputs`. Job deploy staging và production nhận đúng giá trị đó. Không có bước `docker build` nào trong các job deploy.",
+          "Ba chi tiết nhỏ hay làm hỏng đoạn này: tên image trên GHCR phải viết thường trong khi tên tài khoản GitHub có thể có chữ hoa (`${GITHUB_REPOSITORY,,}` hạ chữ thường trong bash); phải đăng nhập registry trước khi push; và job gọi reusable workflow phải cấp sẵn quyền mà workflow bên trong cần, vì quyền chỉ hạ xuống được chứ không nâng lên."
         ],
         code: {
           lang: "yaml",
@@ -440,30 +525,38 @@ jobs:
       contents: read
       packages: write
     outputs:
-      tag: \${{ steps.vars.outputs.tag }}
+      image: \${{ steps.vars.outputs.name }}@\${{ steps.build.outputs.digest }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - id: vars
-        run: echo "tag=\${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
-      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        run: echo "name=ghcr.io/\${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+      - uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
+        with:
+          registry: ghcr.io
+          username: \${{ github.actor }}
+          password: \${{ secrets.GITHUB_TOKEN }}
+      - id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           push: true
-          tags: ghcr.io/\${{ github.repository }}:\${{ steps.vars.outputs.tag }}
+          tags: \${{ steps.vars.outputs.name }}:\${{ github.sha }}
 
   deploy-staging:
     needs: image
+    permissions: { contents: read, id-token: write }   # deploy.yml xin quyền nào thì nơi gọi phải cấp quyền đó
     uses: ./.github/workflows/deploy.yml
     with:
       environment: staging
-      image_tag: \${{ needs.image.outputs.tag }}
+      image: \${{ needs.image.outputs.image }}          # ghcr.io/...@sha256:...
 
   deploy-production:
     needs: [image, deploy-staging]
+    permissions: { contents: read, id-token: write }
     uses: ./.github/workflows/deploy.yml
     with:
       environment: production
-      image_tag: \${{ needs.image.outputs.tag }}`
+      image: \${{ needs.image.outputs.image }}`
         }
       },
       {
@@ -482,26 +575,27 @@ jobs:
     pitfalls: [
       "Build lại image cho production: có thể khác base image hoặc dependency so với bản đã test.",
       "Dùng tag `latest` để deploy: không biết đang chạy commit nào, rollback cũng không rõ về đâu.",
-      "Nhúng secret hoặc URL môi trường vào image lúc build."
+      "Nhúng secret hoặc URL môi trường vào image lúc build.",
+      "Quên cấp `id-token: write` ở job gọi reusable workflow: GitHub từ chối cả file với lỗi \"is requesting 'id-token: write', but is only allowed 'id-token: none'\", nên đến test cũng không chạy."
     ],
     quiz: [
       {
-        q: "Vì sao không nên build lại image riêng cho production?",
-        options: ["Vì build lại tốn thêm phút runner","Vì image mới có thể khác bản đã test","Vì registry không cho push lại cùng repo","Vì Docker không hỗ trợ build lại"],
+        q: "Staging xanh, production build lại từ cùng commit thì ứng dụng lỗi OpenSSL. Giải thích nào hợp lý nhất?",
+        options: ["Production dùng CPU khác nên kết quả biên dịch khác","Base image đã đổi giữa hai lần build dù code giống nhau","Docker bỏ qua lockfile khi build ở môi trường production","Commit SHA thay đổi khi chạy lại workflow lần thứ hai"],
         answer: 1,
-        explain: "Lý do chính là đảm bảo thứ chạy trên production giống hệt thứ đã test. Chi phí runner là phụ; registry và Docker đều cho phép build lại."
+        explain: "`node:24-alpine` là tag trôi: hôm nay và hôm qua có thể là hai image. Build một lần rồi dùng lại thì thứ đã test chính là thứ chạy thật. Lockfile vẫn được dùng, và chạy lại không đổi SHA."
       },
       {
-        q: "Cách tham chiếu image nào đảm bảo bất biến tuyệt đối?",
-        options: ["Tag `latest`", "Tag theo tên nhánh", "Digest `@sha256:...`", "Tag `stable`"],
+        q: "Ai đó đẩy đè tag `:a1b2c3d` lên registry. Tham chiếu nào vẫn chắc chắn kéo đúng image cũ?",
+        options: ["task-api:a1b2c3d","task-api:stable","task-api@sha256:9f86d0…","task-api:v1.4.2"],
         answer: 2,
-        explain: "Digest là hash nội dung nên không thể trỏ sang image khác. Mọi tag đều có thể bị ghi đè trừ khi registry bật immutable tag."
+        explain: "Digest là mã băm của nội dung, nội dung khác thì digest khác. Mọi loại tag, kể cả tag theo SHA hay version, đều ghi đè được nếu registry không bật chế độ bất biến."
       },
       {
-        q: "Config khác nhau giữa staging và production nên được đưa vào như thế nào?",
-        options: ["Build argument riêng cho mỗi môi trường","Sửa hằng số trong code trước mỗi lần deploy","Nhánh Git riêng cho mỗi môi trường","Biến môi trường, ConfigMap hoặc secret manager lúc chạy"],
+        q: "Cùng một image phải gọi database khác nhau ở staging và production. Đưa URL vào bằng cách nào?",
+        options: ["Truyền `--build-arg DATABASE_URL` khi build cho mỗi môi trường","Giữ hai file `.env.staging` và `.env.production` trong image","Viết `if (NODE_ENV === 'production')` để chọn URL trong code","Đặt biến môi trường lúc chạy container, giá trị lấy từ secret"],
         answer: 3,
-        explain: "Truyền config lúc chạy giữ artifact giống nhau. Build argument riêng hay nhánh riêng đều dẫn tới artifact khác nhau cho mỗi môi trường."
+        explain: "Giá trị truyền lúc chạy giữ image giống nhau ở mọi nơi. Build arg tạo ra hai image khác nhau; để `.env` trong image thì ai kéo image cũng đọc được mật khẩu."
       }
     ]
   },
@@ -529,7 +623,8 @@ jobs:
       {
         h: "Preview environment cho mỗi PR",
         p: [
-          "Preview environment giúp review bằng cách dùng thật, không chỉ đọc code. Mỗi PR được deploy vào một namespace riêng như `pr-123` với URL riêng. Khi PR đóng, môi trường phải được xoá để không tốn tiền."
+          "Preview environment giúp review bằng cách dùng thật, không chỉ đọc code. Mỗi PR được deploy vào một namespace riêng như `pr-123` với URL riêng. Khi PR đóng, môi trường phải được xoá để không tốn tiền.",
+          "Điều kiện `head.repo.full_name == github.repository` loại PR từ fork: code của người lạ không được tự chạy trên hạ tầng của bạn. Hai script là chỗ bạn tự viết theo hạ tầng đang có: `deploy-preview.sh pr-123` phải tạo hoặc cập nhật được (chạy lại nhiều lần vẫn đúng) và `destroy-preview.sh pr-123` phải thành công cả khi môi trường chưa từng được tạo."
         ],
         code: {
           lang: "yaml",
@@ -548,7 +643,7 @@ concurrency:
 
 jobs:
   deploy:
-    if: github.event.action != 'closed'
+    if: github.event.action != 'closed' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     environment:
       name: preview
@@ -558,7 +653,7 @@ jobs:
       - run: ./scripts/deploy-preview.sh "pr-\${{ github.event.pull_request.number }}"
 
   cleanup:
-    if: github.event.action == 'closed'
+    if: github.event.action == 'closed' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -588,26 +683,27 @@ jobs:
     pitfalls: [
       "Staging dùng SQLite hoặc Postgres khác phiên bản production: lỗi migration chỉ lộ ra khi lên production.",
       "Quên xoá preview environment, hóa đơn cloud tăng dần theo số PR.",
+      "Staging chạy đúng một bản ứng dụng còn production chạy ba: lỗi giữ session trong bộ nhớ không bao giờ lộ ở staging, lên production thì người dùng bị đăng xuất ngẫu nhiên.",
       "Copy nguyên dữ liệu production về staging mà không ẩn danh, vi phạm bảo vệ dữ liệu cá nhân."
     ],
     quiz: [
       {
-        q: "Environment parity nghĩa là gì?",
-        options: ["Mọi môi trường có cùng số server","Các môi trường cùng thành phần và phiên bản","Mọi môi trường dùng chung một database","Staging và production dùng cùng domain"],
+        q: "Staging khác production ở điểm nào thì chấp nhận được?",
+        options: ["Postgres 16 ở staging, Postgres 18 ở production","Staging chạy 2 bản ứng dụng nhỏ, production chạy 6 bản lớn","Staging gọi thẳng ứng dụng, production đi qua load balancer","Staging tắt kiểm tra quyền để tester thao tác nhanh hơn"],
         answer: 1,
-        explain: "Parity là giống nhau về bản chất; quy mô có thể khác. Dùng chung database hay domain là sai và nguy hiểm."
+        explain: "Khác quy mô thì được, khác loại thành phần, phiên bản hay hành vi thì không: đó là những chỗ sinh ra lỗi chỉ có trên production. Lưu ý staging vẫn cần ít nhất 2 bản để lộ lỗi trạng thái cục bộ."
       },
       {
-        q: "Workflow preview cần xử lý sự kiện nào để dọn môi trường?",
-        options: ["pull_request với types closed", "push lên main", "schedule", "release"],
+        q: "PR #123 đã merge ba tuần, máy `pr-123` vẫn chạy. Workflow preview thiếu gì?",
+        options: ["Nghe loại sự kiện `closed` và một job dọn khi PR đóng","Job chạy theo `push` vào main để xoá mọi môi trường","`timeout-minutes` ở job deploy để máy tự tắt sau đó","`cancel-in-progress: true` để huỷ môi trường cũ của PR"],
         answer: 0,
-        explain: "Khi PR đóng (merge hoặc không), sự kiện pull_request với action closed kích hoạt job dọn dẹp."
+        explain: "PR đóng hay merge đều phát `pull_request` với action `closed`, đó là lúc dọn. Timeout chỉ dừng job trên runner, không đụng tới máy đã tạo; cancel chỉ huỷ run."
       },
       {
-        q: "Vì sao không nên tự động deploy preview cho PR từ fork?",
-        options: ["Vì code lạ sẽ chạy trên hạ tầng của bạn","Vì PR từ fork không chứa code","Vì GitHub cấm deploy từ fork","Vì preview chỉ dành cho nhánh main"],
-        answer: 0,
-        explain: "Code từ fork chưa được tin cậy; deploy nó có thể giúp kẻ tấn công truy cập hạ tầng hoặc secret."
+        q: "Vì sao không tự deploy preview cho PR từ fork của người lạ?",
+        options: ["PR từ fork không có đủ file để build được image","GitHub không gửi sự kiện nào cho PR đến từ fork","Code chưa ai xem sẽ chạy trên hạ tầng và mạng của bạn","Preview của fork sẽ ghi đè lên môi trường staging chung"],
+        answer: 2,
+        explain: "Người lạ có thể đặt bất cứ thứ gì vào Dockerfile hay script build. Sự kiện vẫn có và code vẫn build được, đó chính là lý do phải chặn bằng điều kiện."
       }
     ]
   },
@@ -626,7 +722,7 @@ jobs:
         list: [
           "`fix: sửa lỗi phân trang` → tăng PATCH.",
           "`feat: thêm API xuất CSV` → tăng MINOR.",
-          "`feat!: đổi định dạng response` hoặc footer `BREAKING CHANGE:` → tăng MAJOR.",
+          "Footer `BREAKING CHANGE: ...` hoặc dấu `!` như `feat!: đổi định dạng response` → tăng MAJOR. Dấu `!` chỉ có tác dụng nếu công cụ dùng preset `conventionalcommits`.",
           "`chore:`, `docs:`, `test:`, `ci:` → mặc định không tạo release."
         ]
       },
@@ -634,24 +730,37 @@ jobs:
         h: "release-please và semantic-release",
         p: [
           "semantic-release chạy trên mỗi push vào main: phân tích commit từ tag gần nhất, tính version, tạo tag, GitHub Release và có thể publish package. Mọi thứ diễn ra ngay, không có bước người xem.",
+          "Ba bẫy khiến semantic-release cài theo mặc định không làm đúng ý bạn. Một, preset mặc định là `angular`: tiêu đề `feat!: ...` không khớp mẫu của nó, nên commit phá vỡ tương thích bị bỏ qua và không có release nào. Hai, plugin npm chạy mặc định và sẽ cố publish; service backend cần `\"private\": true` trong `package.json`. Ba, bản 26 đòi Node từ 26.13; khóa học dùng Node 24 nên ghim bản 25.",
           "release-please của Google theo cách khác: nó mở và cập nhật một Release PR chứa changelog và version mới. Khi bạn merge PR đó, tag và GitHub Release mới được tạo. Cách này cho đội một điểm kiểm soát là khi nào thì release."
         ],
         code: {
           lang: "yaml",
           file: ".github/workflows/release.yml",
-          src: `name: Release
+          src: `# Cài một lần, commit cả lockfile:
+#   npm i -D semantic-release@25 conventional-changelog-conventionalcommits@9
+# File .releaserc.json ở gốc repo:
+#   { "branches": ["main"],
+#     "plugins": [
+#       ["@semantic-release/commit-analyzer", { "preset": "conventionalcommits" }],
+#       ["@semantic-release/release-notes-generator", { "preset": "conventionalcommits" }],
+#       "@semantic-release/github" ] }
+name: Release
 on:
   push:
     branches: [main]
 
 permissions:
-  contents: write        # tạo tag và GitHub Release
-  issues: write
-  pull-requests: write
+  contents: read
 
 jobs:
-  release:
+  release:                 # gộp vào ci.yml thì thêm needs: image, để image của commit này chắc chắn đã có
     runs-on: ubuntu-latest
+    permissions:
+      contents: write      # tạo tag và GitHub Release
+      issues: write
+      pull-requests: write
+    outputs:
+      tag: \${{ steps.rel.outputs.tag }}   # rỗng nếu lần này không có release
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -661,9 +770,21 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - run: npx semantic-release
+      - id: rel
         env:
-          GITHUB_TOKEN: \${{ secrets.GITHUB_TOKEN }}`
+          GITHUB_TOKEN: \${{ secrets.GITHUB_TOKEN }}
+        run: |
+          npx semantic-release
+          echo "tag=$(git tag --points-at HEAD --list 'v*' | tail -n 1)" >> "$GITHUB_OUTPUT"
+
+  deploy-production:
+    needs: release
+    if: needs.release.outputs.tag != ''
+    permissions: { contents: read, id-token: write }
+    uses: ./.github/workflows/deploy.yml
+    with:
+      environment: production
+      image: ghcr.io/my-org/task-api:\${{ github.sha }}   # image đã build từ commit này, không build lại`
         }
       },
       {
@@ -676,8 +797,9 @@ jobs:
       {
         h: "Tag release kích hoạt deploy",
         p: [
-          "Một mô hình phổ biến: mỗi commit trên main tự lên staging, còn production chỉ deploy khi có tag release. Workflow production lắng nghe `on: push: tags: [\"v*\"]` hoặc sự kiện `release` với `types: [published]`. Cách này cho đội một nhịp release rõ ràng và changelog đi kèm mỗi lần lên production.",
-          "Khi dùng mô hình này, image vẫn phải là image đã build từ commit được gắn tag, không build lại. Bạn chỉ gắn thêm tag version vào image đã có, ví dụ dùng `docker buildx imagetools create` để thêm tag mới cho cùng digest."
+          "Một mô hình phổ biến: mỗi commit trên main tự lên staging, còn production chỉ deploy khi có tag release. Cách này cho đội một nhịp release rõ ràng và changelog đi kèm mỗi lần lên production.",
+          "Cái bẫy: tag hoặc release do `GITHUB_TOKEN` tạo ra KHÔNG kích hoạt workflow khác. Đây là cách GitHub tránh vòng lặp vô hạn. Nếu bạn viết `on: push: tags: [\"v*\"]` cho workflow deploy rồi để semantic-release tạo tag bằng `GITHUB_TOKEN`, tag hiện ra đầy đủ nhưng deploy không bao giờ chạy, và không có lỗi nào. Hai lối ra: gọi deploy bằng `workflow_call` ngay trong run release như ví dụ trên, hoặc tạo tag bằng token của một GitHub App.",
+          "Trigger theo tag vẫn đúng khi người đẩy tag bằng tay từ máy mình, vì khi đó tag đến từ tài khoản của người đó. Dù theo cách nào, image vẫn phải là image đã build từ commit được gắn tag, không build lại. Bạn chỉ gắn thêm tag version vào image đã có, ví dụ dùng `docker buildx imagetools create` để thêm tag mới cho cùng digest."
         ]
       }
     ],
@@ -685,31 +807,33 @@ jobs:
       "SemVer: MAJOR phá vỡ tương thích, MINOR thêm tính năng, PATCH sửa lỗi.",
       "Conventional Commits giúp công cụ tự tính version và sinh changelog.",
       "semantic-release release ngay khi push; release-please mở Release PR để duyệt.",
-      "Cần `fetch-depth: 0` và quyền `contents: write` để tạo tag."
+      "Cần `fetch-depth: 0` và quyền `contents: write` để tạo tag.",
+      "Tag do `GITHUB_TOKEN` tạo không kích hoạt workflow khác: gọi deploy bằng `workflow_call` trong cùng run."
     ],
     pitfalls: [
       "Checkout nông (mặc định depth 1) nên công cụ không thấy tag cũ và tính sai version.",
       "Commit message tuỳ tiện như `update`, `fix bug`: changelog vô nghĩa và version tăng sai.",
-      "Cấp `contents: write` cho mọi job thay vì chỉ job release."
+      "Cấp `contents: write` cho mọi job thay vì chỉ job release.",
+      "Chờ workflow `on: push: tags` chạy sau khi bot tạo tag: không có run nào và cũng không có thông báo lỗi. Kiểm tra bằng `gh run list` ngay sau lần release đầu tiên."
     ],
     quiz: [
       {
-        q: "Commit `feat!: đổi định dạng response` từ version 2.3.1 sẽ tạo version nào?",
-        options: ["2.3.2", "2.4.0", "3.0.0", "2.3.1-beta"],
+        q: "Bản hiện tại là 2.3.1. Từ đó có `fix: ...`, `chore: ...` và `feat!: đổi định dạng response` (preset conventionalcommits). Bản kế tiếp?",
+        options: ["2.3.2","2.4.0","3.0.0","2.3.1"],
         answer: 2,
-        explain: "Dấu `!` đánh dấu breaking change nên tăng MAJOR thành 3.0.0. `feat` thường tăng MINOR, `fix` tăng PATCH."
+        explain: "Công cụ lấy mức cao nhất trong các commit: `!` là thay đổi phá vỡ nên tăng MAJOR. `fix` chỉ tăng PATCH, `chore` không tính. Với preset angular mặc định, dấu `!` không được hiểu và bạn sẽ nhận 2.3.2."
       },
       {
-        q: "Điểm khác nhau chính giữa release-please và semantic-release?",
-        options: ["release-please không sinh changelog, semantic-release thì có","release-please mở Release PR, merge PR đó mới tạo release","semantic-release chỉ chạy được trên GitLab CI","semantic-release phải merge một PR mới tạo được tag"],
+        q: "Bot release tạo tag `v1.5.0` bằng `GITHUB_TOKEN`. Workflow có `on: push: tags: [\"v*\"]` không chạy. Vì sao?",
+        options: ["Mẫu `v*` không khớp với tag có dấu chấm như `v1.5.0`","Sự kiện do `GITHUB_TOKEN` sinh ra không kích hoạt workflow khác","Workflow theo tag chỉ chạy khi file nằm trên nhánh develop","Tag phải kèm GitHub Release thì sự kiện mới được phát đi"],
         answer: 1,
-        explain: "release-please thêm điểm kiểm soát bằng Release PR; semantic-release release ngay khi có push lên nhánh release. Cả hai đều sinh changelog và đều dùng được với GitHub."
+        explain: "GitHub chặn để tránh workflow gọi nhau vô hạn, trừ `workflow_dispatch` và `repository_dispatch`. Mẫu `v*` khớp bình thường; tag không cần kèm release."
       },
       {
-        q: "Vì sao workflow release cần `fetch-depth: 0`?",
-        options: ["Để job checkout chạy nhanh hơn","Để npm tải dependency từ cache","Để có lịch sử commit và tag cũ khi tính version","Để bật cache của setup-node"],
-        answer: 2,
-        explain: "Mặc định checkout chỉ lấy một commit. Công cụ cần tag trước đó và các commit sau nó để quyết định version."
+        q: "Semantic-release báo bản kế tiếp là 1.0.0 dù repo đã có tag `v2.3.1`. Kiểm tra gì trước?",
+        options: ["Quyền `issues: write` đã được cấp cho job chưa","File `CHANGELOG.md` có bị xoá ở commit gần đây không","Phiên bản trong `package.json` có khớp với tag không","Bước checkout có `fetch-depth: 0` để lấy tag cũ không"],
+        answer: 3,
+        explain: "Checkout mặc định chỉ lấy một commit, không có tag, nên công cụ tưởng đây là lần đầu. Phiên bản tính từ tag, không từ `package.json` hay changelog."
       }
     ]
   },
@@ -736,23 +860,29 @@ jobs:
         h: "Đo như thế nào",
         p: [
           "Bạn không cần công cụ đắt tiền để bắt đầu. Dữ liệu có sẵn trong hệ thống bạn đang dùng: lịch sử deployment của GitHub Environments, thời gian commit, và hệ thống quản lý sự cố. Deployment frequency đếm số lần job deploy production thành công. Change lead time lấy thời điểm deploy trừ thời điểm commit. Change fail rate và deployment rework rate cần đánh dấu deploy nào gây sự cố hoặc là deploy chữa cháy, thường liên kết với incident, rollback hay hotfix.",
-          "Ví dụ dưới đây dùng GitHub CLI lấy danh sách deployment của environment production để đếm tần suất."
+          "Ví dụ dưới đây dùng GitHub CLI đếm số lần deploy production thành công theo ngày. Phải lọc theo trạng thái: danh sách deployment của GitHub gồm cả lần hỏng và lần bị từ chối duyệt. Trạng thái `INACTIVE` nghĩa là lần đó từng thành công rồi được bản sau thay thế, nên vẫn tính."
         ],
         code: {
           lang: "bash",
           file: "terminal",
-          src: `# Liệt kê 100 deployment production gần nhất (số lượng và thời điểm)
-gh api "repos/my-org/task-api/deployments?environment=production&per_page=100" \\
-  --jq '.[] | [.created_at, .sha[0:7]] | @tsv'
+          src: `gh api graphql -f query='{
+  repository(owner: "my-org", name: "task-api") {
+    deployments(environments: ["production"], last: 100) {
+      nodes { createdAt commitOid latestStatus { state } }
+    }
+  }
+}' --jq '.data.repository.deployments.nodes[]
+  | select(.latestStatus.state == "SUCCESS" or .latestStatus.state == "INACTIVE")
+  | .createdAt[0:10]' | sort | uniq -c
 
-# Đếm deployment theo ngày
-gh api "repos/my-org/task-api/deployments?environment=production&per_page=100" \\
-  --jq '.[].created_at[0:10]' | sort | uniq -c`
+# Lead time của một commit: giờ commit tới giờ deploy
+git show -s --format=%cI a1b2c3d`
         }
       },
       {
         h: "Dùng đúng cách",
         p: [
+          "Ví dụ đọc số: tháng trước đội deploy 40 lần, 6 lần phải rollback (change fail rate 15%), lead time trung vị 3 ngày. Pipeline chỉ mất 12 phút, vậy ba ngày kia nằm ở PR chờ review. Mua runner nhanh hơn không giúp gì; giới hạn PR dưới 300 dòng thì có.",
           "DORA dùng để đội tự cải thiện, không phải để xếp hạng cá nhân hay so sánh các đội với nhau. Khi chỉ số trở thành mục tiêu thưởng phạt, người ta sẽ tìm cách làm đẹp số liệu: chia deploy thành nhiều lần vô nghĩa, không ghi nhận sự cố.",
           "Hãy xem chỉ số theo xu hướng. Lead time dài thường do PR lớn, review chậm hoặc pipeline chậm. Change fail rate cao thường do test yếu hoặc thay đổi lớn. Mỗi thực hành trong chương này, như trunk-based, build once, canary, feature flag, rollback tự động, đều tác động trực tiếp tới một hoặc nhiều chỉ số DORA."
         ]
@@ -771,22 +901,22 @@ gh api "repos/my-org/task-api/deployments?environment=production&per_page=100" \
     ],
     quiz: [
       {
-        q: "Chỉ số nào KHÔNG thuộc bộ chỉ số DORA?",
-        options: ["Deployment frequency","Change lead time","Số dòng code mỗi ngày","Deployment rework rate"],
+        q: "Đội đo được: lead time trung vị 4 ngày, pipeline chạy 11 phút. Việc nào có khả năng rút ngắn lead time nhiều nhất?",
+        options: ["Chuyển sang runner mạnh gấp đôi cho mọi job","Thêm cache để `npm ci` nhanh hơn một phút","Giảm cỡ PR và thời gian chờ review","Deploy vào ban đêm để tránh giờ cao điểm"],
         answer: 2,
-        explain: "Số dòng code không phải chỉ số DORA và cũng không phản ánh hiệu quả. Ba lựa chọn còn lại đều thuộc bộ năm chỉ số hiện hành trên dora.dev."
+        explain: "4 ngày gấp hơn 500 lần 11 phút, nên phần lớn thời gian là chờ chứ không phải chạy. Tối ưu runner hay cache chỉ tiết kiệm vài phút trong bốn ngày."
       },
       {
-        q: "Change lead time (lead time for changes) đo khoảng thời gian nào?",
-        options: ["Từ lúc tạo ticket tới lúc đóng ticket","Từ lúc commit tới lúc chạy trên production","Thời gian chạy một lần pipeline CI","Thời gian khôi phục sau deploy lỗi"],
-        answer: 1,
-        explain: "Change lead time tính từ lúc commit vào version control tới lúc deploy lên production. Thời gian khôi phục là chỉ số khác (failed deployment recovery time); thời gian pipeline chỉ là một phần của lead time."
+        q: "Change lead time của một thay đổi được tính từ đâu tới đâu?",
+        options: ["Từ lúc commit tới lúc nó chạy trên production","Từ lúc mở ticket tới lúc đóng ticket đó lại","Từ lúc mở PR tới lúc PR được merge vào main","Từ lúc pipeline bắt đầu tới lúc pipeline xanh"],
+        answer: 0,
+        explain: "Mốc đầu là commit, mốc cuối là production. Tính từ ticket thì lẫn cả thời gian lên kế hoạch; tính theo PR hoặc pipeline thì bỏ sót đoạn chờ deploy."
       },
       {
-        q: "Kết luận quan trọng từ nghiên cứu DORA về tốc độ và độ ổn định là gì?",
-        options: ["Phải hy sinh một trong hai","Nên deploy ít đi để ổn định hơn","Tốc độ giao hàng không đo được","Đội hiệu quả thường đạt tốt cả hai"],
+        q: "Sếp muốn thưởng cho đội có deployment frequency cao nhất. Rủi ro lớn nhất là gì?",
+        options: ["Số lần deploy không thể đo tự động trên GitHub","Pipeline sẽ quá tải vì nhiều đội cùng deploy một lúc","Chỉ số này không thuộc bộ DORA hiện hành nên vô nghĩa","Đội chia nhỏ deploy vô nghĩa và giấu bớt sự cố để đẹp số"],
         answer: 3,
-        explain: "Nghiên cứu cho thấy tốc độ và ổn định đi cùng nhau: thay đổi nhỏ, thường xuyên vừa nhanh vừa ít rủi ro."
+        explain: "Khi chỉ số thành mục tiêu thưởng, người ta tối ưu con số thay vì tối ưu việc giao hàng. Deployment frequency vẫn thuộc DORA và vẫn đo tự động được, vấn đề nằm ở cách dùng."
       }
     ]
   },
@@ -851,6 +981,7 @@ jobs:
       {
         h: "Mẹo đọc và gỡ lỗi",
         p: [
+          "Bẫy xanh giả hay gặp nhất: shell mặc định trên Linux là `bash -e`, không có `pipefail`. Dòng `npm test | tee test.log` lấy mã thoát của `tee`, nên test đỏ mà step vẫn xanh và image lỗi đi tiếp lên production. Khai báo `shell: bash` (hoặc `defaults: { run: { shell: bash } }` cho cả workflow) thì GitHub chạy với `-eo pipefail` và bắt được lỗi này.",
           "Khi job lỗi, hãy xem step nào đỏ và đọc log của đúng step đó. Mỗi step `run` mặc định chạy bằng bash với `-e` trên Linux, nên lệnh đầu tiên lỗi sẽ dừng step. Có thể bật log debug bằng cách đặt biến hoặc secret `ACTIONS_STEP_DEBUG` là `true`, hoặc chọn Re-run with debug logging.",
           "Về chi phí: runner của GitHub tính theo phút với repo private, và mỗi job có thời gian khởi động riêng. Tách quá nhiều job nhỏ làm tốn thời gian khởi động và cài dependency lặp lại; gộp quá nhiều thì mất song song. Hãy tách job theo ranh giới có ý nghĩa như lint, test, build image, deploy."
         ]
@@ -865,26 +996,27 @@ jobs:
     pitfalls: [
       "Tạo file ở job này rồi mong job khác đọc được: phải dùng upload/download artifact.",
       "Dùng `export VAR=...` trong một step và mong step sau thấy: phải ghi vào `$GITHUB_ENV`.",
+      "Viết `npm test | tee test.log` mà không khai báo `shell: bash`: test đỏ, step vẫn xanh.",
       "Dùng cú pháp cũ `::set-output` đã bị deprecated; hãy dùng `$GITHUB_OUTPUT`."
     ],
     quiz: [
       {
-        q: "Hai job không có `needs` trong cùng workflow sẽ chạy thế nào?",
-        options: ["Tuần tự theo thứ tự trong file", "Song song trên các runner riêng", "Trên cùng một máy", "Chỉ job đầu tiên chạy"],
+        q: "Log có 3 test đỏ nhưng step `npm test | tee test.log` vẫn xanh. Sửa thế nào?",
+        options: ["Thêm `continue-on-error: false` vào step chạy test","Khai báo `shell: bash` để có `pipefail` cho cả đường ống","Đổi `tee` thành `>>` và in file log ra ở step sau","Thêm `if: failure()` để step sau kiểm tra lại kết quả"],
         answer: 1,
-        explain: "Mặc định các job chạy song song, mỗi job trên runner riêng. Muốn tuần tự phải dùng `needs`."
+        explain: "Không có pipefail, mã thoát của đường ống là mã của lệnh cuối, ở đây là `tee`. Khai báo `shell: bash` làm GitHub chạy bash với `-eo pipefail`. `continue-on-error` vốn đã là false."
       },
       {
-        q: "Cách đúng để truyền một chuỗi ngắn từ job build sang job deploy?",
-        options: ["`export` biến trong step của job build","Job `outputs`, đọc qua `needs.build.outputs`","Ghi vào file /tmp trên runner của job build","Ghi vào `$GITHUB_ENV` trong job build"],
-        answer: 1,
-        explain: "Job outputs là cơ chế chuẩn cho giá trị ngắn. Biến export, file /tmp và `$GITHUB_ENV` chỉ tồn tại trong job build (`$GITHUB_ENV` chỉ truyền giữa các step cùng job)."
+        q: "Job `build` tạo ra chuỗi version, job `deploy` cần đọc. Cách nào chạy được?",
+        options: ["`export VERSION=...` ở build, `$VERSION` ở deploy","Ghi `VERSION=...` vào `$GITHUB_ENV` ở job build","Khai báo `outputs` ở build, đọc qua `needs.build.outputs`","Ghi ra `/tmp/version` rồi `cat` lại trong job deploy"],
+        answer: 2,
+        explain: "Mỗi job là một máy mới, nên biến export, `$GITHUB_ENV` và file trong `/tmp` đều mất khi job kết thúc. Job outputs được GitHub giữ và truyền sang job có `needs`."
       },
       {
-        q: "`if: always()` trên một job có tác dụng gì?",
-        options: ["Job chạy mọi lúc kể cả khi không có trigger","Job vẫn chạy dù job trong `needs` thất bại","Job tự chạy lại vô hạn khi bị lỗi","Job bỏ qua mọi step bên trong nó"],
-        answer: 1,
-        explain: "`always()` khiến điều kiện đúng bất kể kết quả job trước, kể cả khi run bị huỷ; hữu ích cho báo cáo và dọn dẹp. Muốn bỏ qua khi bị huỷ, dùng `!cancelled()`. Nó không tạo trigger mới."
+        q: "Job `report` có `needs: [test]` và phải gửi kết quả cả khi test đỏ. Thiếu gì?",
+        options: ["`continue-on-error: true` đặt ở chính job report","`timeout-minutes` dài hơn để report chờ được test","`needs: []` để report không phụ thuộc vào job nào","`if: always()` hoặc `if: !cancelled()` ở job report"],
+        answer: 3,
+        explain: "Mặc định job bị bỏ qua khi job nó cần thất bại; điều kiện `always()` bỏ mặc định đó. `!cancelled()` giống vậy nhưng không chạy khi run bị huỷ. Bỏ `needs` thì report chạy trước khi có kết quả."
       }
     ]
   },
@@ -899,7 +1031,7 @@ jobs:
           "`push`: khi có commit đẩy lên nhánh hoặc tag; lọc bằng `branches`, `tags`, `paths`.",
           "`pull_request`: khi PR được mở, cập nhật; chạy với quyền đọc và không có secret nếu PR đến từ fork.",
           "`workflow_dispatch`: chạy tay từ giao diện hoặc CLI, có thể khai báo `inputs`.",
-          "`schedule`: chạy theo cron, múi giờ UTC, ví dụ quét bảo mật hằng đêm.",
+          "`schedule`: chạy theo cron, ví dụ quét bảo mật hằng đêm. Không khai báo gì thì tính theo UTC; thêm khoá `timezone` với tên IANA như `Asia/Ho_Chi_Minh` để viết theo giờ địa phương.",
           "`release`: khi GitHub Release được tạo hoặc publish.",
           "`workflow_call`: biến workflow thành reusable workflow được workflow khác gọi."
         ]
@@ -907,7 +1039,7 @@ jobs:
       {
         h: "Ví dụ nhiều trigger với bộ lọc",
         p: [
-          "Workflow dưới đây chạy CI cho PR vào main, bỏ qua PR chỉ sửa tài liệu; chạy khi push tag dạng `v*` để release; cho phép chạy tay với tham số chọn môi trường; và quét định kỳ lúc 2 giờ sáng giờ Việt Nam (19:00 UTC)."
+          "Workflow dưới đây chạy CI cho PR vào main, bỏ qua PR chỉ sửa tài liệu; chạy khi push tag dạng `v*` để release; cho phép chạy tay với tham số chọn môi trường; và quét định kỳ lúc 2 giờ sáng giờ Việt Nam. Workflow cũ thường không có `timezone` và viết `0 19 * * *` với chú thích \"02:00 giờ VN\"; hai cách cho cùng kết quả."
         ],
         code: {
           lang: "yaml",
@@ -929,7 +1061,8 @@ on:
         options: [staging, production]
         default: staging
   schedule:
-    - cron: "0 19 * * *"   # 02:00 giờ Việt Nam
+    - cron: "0 2 * * *"
+      timezone: "Asia/Ho_Chi_Minh"   # bỏ dòng này thì cron tính theo UTC
 
 permissions:
   contents: read
@@ -948,7 +1081,7 @@ jobs:
         h: "Các lưu ý quan trọng",
         p: [
           "Khi dùng cả `branches` và `paths` cho cùng sự kiện, workflow chỉ chạy khi thoả cả hai. Với `schedule`, khoảng cách ngắn nhất là 5 phút, GitHub có thể trễ (thậm chí bỏ qua) lần chạy vào giờ cao điểm như đầu mỗi giờ, và workflow schedule chỉ chạy trên commit mới nhất của nhánh mặc định. Ở repo công khai, workflow schedule có thể bị tự động tắt khi repo không có hoạt động trong 60 ngày.",
-          "Hãy phân biệt `pull_request` và `pull_request_target`. `pull_request_target` chạy trong ngữ cảnh nhánh đích, có secret và token có quyền ghi. Nếu bạn checkout code của PR từ fork và chạy nó trong workflow này, kẻ tấn công có thể đánh cắp secret. Bài bảo mật pipeline sẽ nói kỹ hơn.",
+          "Hãy phân biệt `pull_request` và `pull_request_target`. `pull_request_target` chạy trong ngữ cảnh nhánh mặc định của repo gốc, có secret và token có quyền ghi. Nếu bạn checkout code của PR từ fork và chạy nó trong workflow này, kẻ tấn công có thể đánh cắp secret. `actions/checkout` từ bản 7 từ chối lấy code PR từ fork ở sự kiện này, trừ khi ai đó bật `allow-unsafe-pr-checkout`; thấy tuỳ chọn đó trong một PR thì phải chặn lại. Bài bảo mật pipeline sẽ nói kỹ hơn.",
           "Workflow bị bỏ qua do lọc `paths` sẽ không báo trạng thái. Nếu check đó là bắt buộc trong branch protection, PR sẽ bị treo. Giải pháp là lọc ở cấp job bằng điều kiện, hoặc dùng một job tổng hợp luôn chạy."
         ]
       }
@@ -956,32 +1089,32 @@ jobs:
     summary: [
       "`on:` định nghĩa sự kiện kích hoạt: push, pull_request, workflow_dispatch, schedule, release, workflow_call.",
       "Lọc bằng `branches`, `tags`, `paths` và các biến thể `-ignore`.",
-      "Cron của `schedule` dùng giờ UTC và chỉ chạy trên nhánh mặc định.",
+      "Cron của `schedule` tính theo UTC nếu không có `timezone`, và chỉ chạy trên nhánh mặc định.",
       "Cẩn trọng với `pull_request_target` vì có secret và quyền ghi."
     ],
     pitfalls: [
-      "Viết cron theo giờ Việt Nam, job chạy lệch 7 tiếng.",
+      "Viết cron theo giờ Việt Nam mà quên `timezone`: job \"2 giờ sáng\" chạy lúc 9 giờ, đúng giờ cao điểm.",
       "Dùng `paths` cho workflow có required check, khiến PR không liên quan bị treo.",
       "Dùng `pull_request_target` rồi checkout và chạy code của PR."
     ],
     quiz: [
       {
-        q: "Cron `0 19 * * *` trong GitHub Actions chạy lúc mấy giờ ở Việt Nam (UTC+7)?",
-        options: ["19:00", "12:00", "02:00 sáng hôm sau", "07:00"],
-        answer: 2,
-        explain: "Cron dùng UTC. 19:00 UTC cộng 7 giờ là 02:00 sáng hôm sau giờ Việt Nam."
-      },
-      {
-        q: "Trigger nào cho phép chạy workflow bằng tay kèm tham số?",
-        options: ["schedule", "workflow_dispatch", "push", "merge_group"],
+        q: "Workflow có `cron: \"0 2 * * *\"`, không có khoá nào khác. Ở Việt Nam job chạy lúc mấy giờ?",
+        options: ["2 giờ sáng","9 giờ sáng","7 giờ tối","5 giờ chiều"],
         answer: 1,
-        explain: "`workflow_dispatch` hỗ trợ `inputs` và nút Run workflow. Các trigger còn lại được kích hoạt tự động bởi sự kiện."
+        explain: "Không có `timezone` thì cron tính theo UTC: 02:00 UTC cộng 7 giờ là 09:00. Muốn 2 giờ sáng Việt Nam thì thêm `timezone: Asia/Ho_Chi_Minh` hoặc viết `0 19 * * *`."
       },
       {
-        q: "Vì sao `pull_request_target` nguy hiểm khi kết hợp với checkout code PR từ fork?",
-        options: ["Vì nó có secret và token ghi, còn code PR là code lạ","Vì nó chạy chậm hơn nhiều so với pull_request","Vì nó không hỗ trợ runner Linux","Vì nó tự xoá nhánh main sau khi chạy"],
+        q: "Cần nút chạy tay để deploy lại một sha cũ, người bấm nhập sha đó. Dùng trigger nào?",
+        options: ["`push` với `tags: [\"v*\"]`","`workflow_call` có `inputs`","`release` loại `published`","`workflow_dispatch` có `inputs`"],
+        answer: 3,
+        explain: "`workflow_dispatch` cho nút Run workflow kèm ô nhập. `workflow_call` cũng có `inputs` nhưng chỉ workflow khác gọi được, không có nút bấm."
+      },
+      {
+        q: "PR chỉ sửa README bị treo ở check `test` vì workflow có `paths-ignore: [\"**.md\"]`. Cách sửa đúng?",
+        options: ["Để workflow luôn chạy, lọc bên trong bằng điều kiện ở job","Bỏ quy tắc check bắt buộc để PR tài liệu merge được","Thêm một commit rỗng để kích hoạt workflow chạy lại","Đổi trigger thành `pull_request_target` để có quyền ghi"],
         answer: 0,
-        explain: "`pull_request_target` chạy với quyền của repo đích. Chạy code không tin cậy trong ngữ cảnh đó có thể làm lộ secret."
+        explain: "Workflow bị lọc theo đường dẫn thì không báo trạng thái nào, nên check bắt buộc chờ mãi. Job bị bỏ qua bằng `if` thì được tính là qua. Commit rỗng vẫn không chạm file nào ngoài bộ lọc."
       }
     ]
   },
@@ -1074,22 +1207,22 @@ jobs:
     ],
     quiz: [
       {
-        q: "Job chạy trực tiếp trên `ubuntu-latest` với service `postgres` map port 5432. Host kết nối là gì?",
-        options: ["postgres", "localhost", "db.internal", "0.0.0.0:80"],
-        answer: 1,
-        explain: "Khi job chạy trên runner, service được map port ra máy chủ nên dùng `localhost`. Tên service chỉ dùng khi job chạy trong container."
+        q: "Job chạy thẳng trên `ubuntu-latest`, service tên `postgres` có `ports: [\"5432:5432\"]`. Test báo `getaddrinfo ENOTFOUND postgres`. Sửa gì?",
+        options: ["Đổi host trong `DATABASE_URL` thành `localhost`","Thêm `container: postgres` cho job chạy test","Thêm bước `sleep 30` trước khi chạy test","Đổi tên service thành `db` cho đúng chuẩn"],
+        answer: 0,
+        explain: "Tên service chỉ phân giải được khi job cũng chạy trong container cùng mạng. Job chạy trên runner thì đi qua cổng đã map ra `localhost`. Lỗi là tên miền, không phải do chưa sẵn sàng."
       },
       {
-        q: "Tác dụng của `--health-cmd` trong options của service?",
-        options: ["Giới hạn RAM của container service","Cho runner chờ service khoẻ rồi mới chạy step","Tự động chạy migration khi service khởi động","Xoá dữ liệu của service sau khi test"],
-        answer: 1,
-        explain: "Health check cho runner biết khi nào container sẵn sàng. Nó không chạy migration hay dọn dữ liệu."
-      },
-      {
-        q: "Service container hỗ trợ loại runner nào?",
-        options: ["Chỉ Windows", "Chỉ macOS", "Linux", "Mọi hệ điều hành như nhau"],
+        q: "Khoảng một phần ba số lần chạy CI lỗi `ECONNREFUSED 127.0.0.1:5432` ở test đầu tiên. Nguyên nhân hợp lý nhất?",
+        options: ["Postgres hết dung lượng đĩa trên runner của GitHub","Mật khẩu database sai nên kết nối bị từ chối","Service không có health check nên step chạy trước khi Postgres sẵn sàng","Cổng 5432 của runner bị một job khác cùng workflow chiếm mất"],
         answer: 2,
-        explain: "Service container yêu cầu runner Linux có Docker. Runner Windows và macOS không hỗ trợ tính năng này."
+        explain: "Lỗi lúc có lúc không là dấu hiệu của cuộc đua thời gian. Có `--health-cmd` thì runner đợi service khoẻ rồi mới chạy step. Sai mật khẩu thì lần nào cũng lỗi, và mỗi job có máy riêng."
+      },
+      {
+        q: "Migration mới chạy được trên máy bạn nhưng CI báo `relation \"projects\" does not exist`. CI giúp bạn thấy điều gì?",
+        options: ["Runner dùng phiên bản Postgres cũ hơn máy của bạn","Bộ migration chưa đủ để dựng database từ con số không","Service container không hỗ trợ khoá ngoại giữa các bảng","Test chạy song song nên bảng bị xoá giữa chừng"],
+        answer: 1,
+        explain: "Máy bạn đã có bảng do từng tạo tay hoặc do migration đã bị sửa. CI luôn bắt đầu từ database trống, giống lúc dựng môi trường mới, nên lộ ngay chỗ thiếu."
       }
     ]
   },
@@ -1127,10 +1260,10 @@ jobs:
       max-parallel: 4
       matrix:
         os: [ubuntu-latest, windows-latest]
-        node: [22, 24]
+        node: [24, 26]
         exclude:
           - os: windows-latest
-            node: 22
+            node: 26
         include:
           - os: ubuntu-latest
             node: 24
@@ -1152,13 +1285,14 @@ jobs:
         p: [
           "Mặc định `fail-fast` là `true`: một tổ hợp lỗi thì các tổ hợp đang chạy bị huỷ. Điều này tiết kiệm phút runner nhưng bạn không biết lỗi có xảy ra ở mọi tổ hợp hay chỉ một. Khi debug vấn đề tương thích, đặt `fail-fast: false` để thấy toàn cảnh.",
           "Lưu ý `include` có hai hành vi: nếu các khoá trong phần tử include khớp một tổ hợp có sẵn, nó bổ sung biến vào tổ hợp đó (như `coverage: true` ở trên); nếu không khớp, nó thêm tổ hợp mới. Matrix còn có thể dùng để chia nhỏ bộ test lớn thành nhiều shard chạy song song.",
+          "Thứ tự tính khi đếm số job: nhân các trục, trừ `exclude`, rồi xét từng phần tử `include`. Phần tử nào thêm được biến mà không phải ghi đè giá trị trục thì gộp vào tổ hợp khớp; ngược lại nó thành một job mới.",
           "Chi phí tăng theo số tổ hợp. Runner Windows và macOS tính phút đắt hơn Linux với repo private. Chỉ đưa vào matrix những thứ bạn thực sự hỗ trợ."
         ]
       },
       {
         h: "Chia shard bộ test lớn",
         p: [
-          "Khi bộ test chạy 20 phút, matrix có thể chia nó thành nhiều phần chạy song song. Jest và Playwright đều hỗ trợ cờ `--shard=chỉ-số/tổng`. Ba shard gần như chia ba thời gian chờ, đổi lại tốn thêm phút runner cho phần cài đặt lặp lại ở mỗi shard."
+          "Khi bộ test chạy 20 phút, matrix có thể chia nó thành nhiều phần chạy song song. Vitest, Jest và Playwright đều hỗ trợ cờ `--shard=chỉ-số/tổng`. Ba shard gần như chia ba thời gian chờ, đổi lại tốn thêm phút runner cho phần cài đặt lặp lại ở mỗi shard."
         ],
         code: {
           lang: "yaml",
@@ -1183,7 +1317,7 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - run: npx jest --shard=\${{ matrix.shard }}/3`
+      - run: npx vitest run --shard=\${{ matrix.shard }}/3`
         }
       }
     ],
@@ -1200,22 +1334,22 @@ jobs:
     ],
     quiz: [
       {
-        q: "Matrix `os: [a, b]` và `node: [22, 24]` không có include/exclude tạo bao nhiêu job?",
-        options: ["2", "3", "4", "6"],
+        q: "Matrix `os: [ubuntu, windows]`, `node: [24, 26]`, `exclude` tổ hợp windows + 26. Có mấy job?",
+        options: ["2","3","4","5"],
+        answer: 1,
+        explain: "2 × 2 = 4 tổ hợp, bỏ một còn 3. `exclude` xoá tổ hợp trước khi job được tạo nên nó không hiện ra dưới dạng skipped."
+      },
+      {
+        q: "Nâng Node 24 lên 26, bạn muốn biết lỗi xuất hiện ở mọi hệ điều hành hay chỉ Windows. Đặt gì?",
+        options: ["`max-parallel: 1` để các tổ hợp chạy lần lượt","`continue-on-error: true` ở step chạy test","`fail-fast: false` trong `strategy` của job","`timeout-minutes: 5` để tổ hợp lỗi dừng sớm"],
         answer: 2,
-        explain: "Matrix tạo tích Descartes: 2 × 2 = 4 tổ hợp."
+        explain: "Mặc định một tổ hợp đỏ thì các tổ hợp đang chạy bị huỷ, bạn chỉ thấy một mảnh. `max-parallel: 1` vẫn dừng ở lỗi đầu; `continue-on-error` biến lỗi thành xanh."
       },
       {
-        q: "`fail-fast: true` (mặc định) có tác dụng gì?",
-        options: ["Chạy lại job lỗi", "Huỷ các tổ hợp còn lại khi một tổ hợp lỗi", "Bỏ qua lỗi", "Chạy tuần tự các tổ hợp"],
-        answer: 1,
-        explain: "fail-fast huỷ các job cùng matrix khi một job lỗi để tiết kiệm tài nguyên. Nó không retry và không bỏ qua lỗi."
-      },
-      {
-        q: "Phần tử `include` có khoá khớp một tổ hợp có sẵn sẽ làm gì?",
-        options: ["Tạo tổ hợp trùng lặp", "Thêm biến mới vào tổ hợp đó", "Xoá tổ hợp đó", "Báo lỗi cú pháp"],
-        answer: 1,
-        explain: "Khi khớp, include bổ sung giá trị vào tổ hợp có sẵn. Chỉ khi không khớp nó mới tạo tổ hợp mới."
+        q: "Required check đang là `test (ubuntu-latest, 24)`. Bạn đổi matrix thành `[26]`. Điều gì xảy ra với PR?",
+        options: ["PR treo vì check tên cũ không còn job nào báo về","PR tự nhận check mới vì cùng một job tên `test`","PR merge được ngay vì check cũ coi như bị bỏ qua","PR đỏ vì GitHub không cho đổi matrix khi có quy tắc"],
+        answer: 0,
+        explain: "Tên check của matrix gồm cả giá trị tham số. Cách bền hơn: thêm một job tổng hợp `needs` toàn bộ matrix và đặt nó làm check bắt buộc."
       }
     ]
   },
@@ -1288,6 +1422,7 @@ jobs:
         h: "Thiết kế cache key",
         p: [
           "Với `actions/cache`, key nên chứa hash của file quyết định nội dung cache, ví dụ `hashFiles('**/package-lock.json')`, kèm hệ điều hành. `restore-keys` là tiền tố dự phòng: khi không khớp chính xác, lấy cache gần nhất có cùng tiền tố. Cache không bao giờ được chứa secret vì cache có thể được đọc bởi các workflow khác trong repo.",
+          "Ba kết quả khi tìm cache: khớp đúng `key` (trúng hẳn, cuối job không lưu lại vì key đã có); không khớp `key` nhưng khớp một tiền tố trong `restore-keys` (lấy bản mới nhất cùng tiền tố, cuối job lưu bản mới dưới `key` mới); không khớp gì (tải từ đầu rồi lưu). Cache đã lưu thì không sửa được: muốn nội dung mới phải có key mới.",
           "Cache có giới hạn dung lượng theo repo và cache lâu không dùng sẽ bị xoá. Thứ tự Dockerfile cũng quan trọng: copy `package*.json` và chạy `npm ci` trước khi copy mã nguồn, để sửa code không làm mất cache của layer dependency."
         ]
       },
@@ -1312,22 +1447,22 @@ jobs:
     ],
     quiz: [
       {
-        q: "Bạn cần chuyển thư mục `dist/` từ job build sang job e2e. Dùng gì?",
-        options: ["actions/cache", "upload-artifact rồi download-artifact", "Biến môi trường", "Job outputs"],
+        q: "Job `build` sinh ra `dist/`, job `e2e` cần đúng thư mục đó. Đồng nghiệp dùng `actions/cache`. Vì sao nên đổi sang artifact?",
+        options: ["Cache chỉ lưu được file nén, còn `dist/` là thư mục","Cache có thể trượt hoặc trả bản cũ, artifact gắn với đúng run","Cache không đọc được từ một job khác trong cùng workflow","Cache tính phí theo lượt tải, artifact thì luôn miễn phí"],
         answer: 1,
-        explain: "Artifact là cơ chế truyền file giữa các job trong một run. Cache có thể bị xoá và không đảm bảo; outputs chỉ dành cho chuỗi ngắn."
+        explain: "Cache là thứ mất đi vẫn chạy đúng; kết quả build thì không được phép mất hay nhầm bản. Job khác vẫn đọc được cache, nhưng không có gì bảo đảm nó là của run này."
       },
       {
-        q: "`cache-to: type=gha,mode=max` khác `mode=min` ở điểm nào?",
-        options: ["max nén mạnh hơn", "max lưu cả layer của các stage trung gian", "max chỉ lưu stage cuối", "Không khác"],
-        answer: 1,
-        explain: "mode=max xuất cache cho mọi layer, gồm cả stage trung gian của multi-stage build; mode=min chỉ lưu layer của image kết quả."
+        q: "Dockerfile nhiều stage, đã bật `cache-to: type=gha` mà bước `npm ci` ở stage `deps` vẫn chạy lại mỗi lần. Thử gì trước?",
+        options: ["Đổi `cache-from` sang `type=registry` cho nhanh hơn","Xoá toàn bộ cache cũ của repo rồi chạy lại từ đầu","Thêm `mode=max` để lưu cả layer của stage trung gian","Gộp mọi stage thành một để chỉ còn một nhóm layer"],
+        answer: 2,
+        explain: "Mặc định `mode=min` chỉ lưu layer của image cuối, layer của stage `deps` bị bỏ. Gộp stage thì cache được nhưng image cuối phình to."
       },
       {
-        q: "Cache key tốt cho npm dependency nên dựa trên gì?",
-        options: ["Thời gian hiện tại của runner","Tên người tạo commit","Số thứ tự của lần chạy","Hash của package-lock.json và hệ điều hành"],
-        answer: 3,
-        explain: "Lockfile quyết định nội dung dependency nên hash của nó là key chính xác. Thời gian hay số run khiến cache không bao giờ khớp."
+        q: "Cache npm có key là `npm-${{ github.run_id }}`. Hậu quả?",
+        options: ["Mỗi run một key mới nên không lần nào trúng cache","Hai run chạy song song sẽ ghi đè cache của nhau","Cache trúng cả khi lockfile đổi nên cài sai phiên bản","GitHub từ chối vì key phải chứa hàm `hashFiles`"],
+        answer: 0,
+        explain: "`run_id` luôn khác nhau, nên key không bao giờ khớp và mỗi lần lại lưu thêm một bản. Key nên đổi đúng khi nội dung cần đổi: hash của `package-lock.json`."
       }
     ]
   },
@@ -1347,7 +1482,8 @@ jobs:
         h: "Environment protection rules",
         p: [
           "Trong Settings → Environments, mỗi environment có thể cấu hình các quy tắc sau. Kết hợp chúng, bạn có một cổng production chặt chẽ mà không cần công cụ ngoài.",
-          "Lưu ý về gói dịch vụ: với repo public, mọi gói đều dùng được các quy tắc này. Với repo private trên gói Free, Pro hoặc Team, Required reviewers và Wait timer không dùng được (cần GitHub Enterprise); Deployment branches and tags thì có từ gói Pro/Team. Hãy kiểm tra gói của tổ chức trước khi thiết kế cổng duyệt."
+          "Lưu ý về gói dịch vụ: với repo public, mọi gói đều dùng được các quy tắc này. Repo private gói Free không có environment nào cả, kể cả secret của environment. Repo private gói Pro hoặc Team có environment, secret và giới hạn nhánh, nhưng Required reviewers và Wait timer cần GitHub Enterprise. Vì vậy hãy làm dự án pipeline trên repo public.",
+          "Học một mình: thêm chính bạn vào Required reviewers và ĐỂ TẮT Prevent self-review. Bật nó lên thì người bấm deploy (là bạn) không được duyệt, và lần deploy nào cũng treo tới khi hết hạn."
         ],
         list: [
           "Required reviewers: tối đa 6 người hoặc team; job chờ một người trong số đó duyệt.",
@@ -1387,12 +1523,12 @@ jobs:
       - name: Migration
         env:
           DATABASE_URL: \${{ secrets.DB_MIGRATION_URL }}   # secret cấp environment
-        run: ./scripts/migrate.sh
+        run: npx --yes prisma@7 migrate deploy            # đọc prisma.config.ts và prisma/ trong repo
       - name: Deploy
         env:
           CLUSTER: \${{ vars.ECS_CLUSTER }}                # variable, không nhạy cảm
           IMAGE_TAG: \${{ inputs.image_tag }}
-        run: ./scripts/ecs-deploy.sh "$CLUSTER" "$IMAGE_TAG"`
+        run: ./scripts/deploy.sh "$CLUSTER" "$IMAGE_TAG"  # script của bạn; Lab 04 có bản đầy đủ cho ECS`
         }
       },
       {
@@ -1412,26 +1548,27 @@ jobs:
     pitfalls: [
       "Để secret production ở cấp repository: mọi workflow, mọi nhánh đều đọc được.",
       "Cho phép mọi nhánh deploy vào environment production, ai tạo nhánh cũng có thể kích hoạt deploy.",
-      "In secret đã qua biến đổi (base64) ra log, cơ chế che không nhận ra."
+      "In secret đã qua biến đổi (base64) ra log, cơ chế che không nhận ra.",
+      "Job deploy quên khai báo `environment`: `secrets.DB_MIGRATION_URL` là chuỗi rỗng, không phải lỗi. Triệu chứng là lệnh migrate báo thiếu URL dù secret rõ ràng đã tạo."
     ],
     quiz: [
       {
-        q: "Giá trị `AWS_REGION=ap-southeast-1` nên lưu ở đâu?",
-        options: ["Secret", "Variable", "Hard-code trong Dockerfile", "Commit vào file .env"],
+        q: "Log deploy đầy `***` ở mọi chỗ có chữ `production`, rất khó đọc. Nguyên nhân thường gặp?",
+        options: ["Runner tự che mọi tên môi trường để bảo mật","Ai đó lưu chữ `production` thành một secret","Job thiếu quyền `actions: read` để hiện log","Biến `ACTIONS_STEP_DEBUG` đang được bật lên"],
         answer: 1,
-        explain: "Region không nhạy cảm nên để trong variable để log dễ đọc. Hard-code hay commit .env làm config khó thay đổi."
+        explain: "GitHub che mọi chuỗi trùng với giá trị secret. Tên môi trường, region, tên cluster không nhạy cảm thì để ở variable."
       },
       {
-        q: "Secret đặt ở environment `production` được cấp cho job nào?",
-        options: ["Mọi job của mọi workflow trong repo","Job có `environment: production` đã được duyệt","Mọi job chạy theo lịch `schedule`","Mọi job chạy trên nhánh main"],
-        answer: 1,
-        explain: "Secret cấp environment chỉ được cấp cho job dùng environment đó, sau khi qua quy tắc bảo vệ. Chạy trên main hay theo lịch là chưa đủ; PR từ fork cũng không nhận secret."
+        q: "`secrets.DB_URL` tạo trong environment `production`, nhưng job đọc ra chuỗi rỗng. Kiểm tra gì trước?",
+        options: ["Workflow có `permissions: secrets: read` ở cấp cao nhất chưa","Secret có dài quá 48 KB nên bị cắt khi truyền vào runner","Job đang chạy trên nhánh main hay trên một nhánh khác","Job đó có khai báo `environment: production` hay chưa"],
+        answer: 3,
+        explain: "Secret của environment chỉ được giao cho job gắn với environment đó. Không khai báo thì biểu thức cho ra chuỗi rỗng và không báo lỗi. Không có quyền nào tên `secrets`."
       },
       {
-        q: "Tính năng nào ngăn người kích hoạt deploy tự duyệt deploy của chính mình?",
-        options: ["Wait timer", "Prevent self-review", "Deployment branches", "Concurrency"],
-        answer: 1,
-        explain: "Prevent self-review buộc một người khác duyệt. Wait timer chỉ trì hoãn; deployment branches giới hạn nhánh."
+        q: "Bạn học một mình, bật Required reviewers là chính mình. Deploy treo ở \"Waiting for review\" mà không có nút duyệt. Vì sao?",
+        options: ["Prevent self-review đang bật nên người kích hoạt không được duyệt","Repo public không hỗ trợ duyệt trước khi deploy lên environment","Wait timer phải chạy hết 30 ngày thì nút duyệt mới hiện ra","Phải có ít nhất hai người duyệt thì GitHub mới mở cổng"],
+        answer: 0,
+        explain: "Với Prevent self-review, người kích hoạt run không thể là người duyệt. Một mình thì tắt tuỳ chọn này; có đồng đội hãy bật lại. Repo public dùng được Required reviewers với mọi gói."
       }
     ]
   },
@@ -1457,8 +1594,50 @@ jobs:
           "Các step sau dùng AWS CLI/SDK như bình thường."
         ],
         p: [
-          "Claim `sub` có dạng như `repo:my-org/task-api:environment:production` khi job dùng environment, hoặc `repo:my-org/task-api:ref:refs/heads/main` khi không dùng environment. Nhờ vậy bạn có thể tạo role production chỉ cho environment production assume."
+          "Role ở đây là một danh tính trong AWS có sẵn danh sách quyền, ai được \"mượn\" (assume) thì có quyền đó trong thời gian ngắn. Trust policy trả lời câu \"ai được mượn\", permission policy trả lời \"mượn rồi làm được gì\". Chương AWS dạy kỹ IAM; bài này chỉ cần phần trust policy."
         ]
+      },
+      {
+        h: "Claim sub: dạng mới có ID",
+        p: [
+          "Repo tạo, đổi tên hoặc chuyển chủ sau ngày 15/7/2026 nhận `sub` có kèm ID số của chủ và của repo: `repo:my-org@123456/task-api@456789:environment:production`. Repo cũ hơn giữ dạng `repo:my-org/task-api:environment:production` cho tới khi chủ repo chọn chuyển. Job không khai báo environment thì phần đuôi là `ref:refs/heads/main`; chạy từ PR thì đuôi là `pull_request`.",
+          "Lý do có ID: nếu tổ chức `my-org` đổi tên và người khác đăng ký lại tên cũ, họ tạo được repo trùng tên và mượn được role của bạn. ID thì không bao giờ được cấp lại. Hệ quả cho bạn: chép trust policy từ một bài viết cũ vào repo mới tạo sẽ nhận lỗi `Not authorized to perform sts:AssumeRoleWithWebIdentity`."
+        ],
+        code: {
+          lang: "bash",
+          file: "terminal",
+          src: `# Lấy hai ID của repo
+gh api repos/my-org/task-api --jq '"repo:\\(.owner.login)@\\(.owner.id)/\\(.name)@\\(.id):environment:production"'
+
+# Khi vẫn bị từ chối: in sub thật trong một job tạm (có id-token: write và environment), rồi so từng ký tự
+curl -sS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \\
+  "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=sts.amazonaws.com" \\
+  | jq -r '.value | split(".")[1] | gsub("-";"+") | gsub("_";"/") | . + ("=" * ((4 - length % 4) % 4)) | @base64d | fromjson | .sub'`
+        }
+      },
+      {
+        h: "Trust policy cho role production",
+        p: [
+          "Mỗi môi trường một role. Dùng `StringEquals` với giá trị đầy đủ, không dấu sao. Nếu staging và production chung một role với `environment:*`, một job staging không qua duyệt cũng cầm được quyền production."
+        ],
+        code: {
+          lang: "json",
+          file: "trust-production.json",
+          src: `{
+  "Version": "2012-10-17",
+  "Statement": [{
+    "Effect": "Allow",
+    "Principal": { "Federated": "arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com" },
+    "Action": "sts:AssumeRoleWithWebIdentity",
+    "Condition": {
+      "StringEquals": {
+        "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
+        "token.actions.githubusercontent.com:sub": "repo:my-org@123456/task-api@456789:environment:production"
+      }
+    }
+  }]
+}`
+        }
       },
       {
         h: "Ví dụ workflow",
@@ -1505,27 +1684,28 @@ jobs:
     ],
     pitfalls: [
       "Trust policy dùng `repo:my-org/*` hoặc bỏ điều kiện `sub`: repo khác, thậm chí PR, cũng assume được role production.",
+      "Chép `sub` dạng cũ vào repo tạo sau 15/7/2026: mọi lần deploy báo `Not authorized to perform sts:AssumeRoleWithWebIdentity` dù role và provider đều đúng.",
       "Quên `id-token: write`, hoặc khai báo permissions ở job mà quên `contents: read`.",
       "Vẫn giữ access key cũ trong secret sau khi chuyển sang OIDC."
     ],
     quiz: [
       {
-        q: "Quyền nào bắt buộc để job xin được token OIDC từ GitHub?",
-        options: ["contents: write", "id-token: write", "packages: write", "actions: read"],
+        q: "Step `configure-aws-credentials` báo không lấy được OIDC token. Job đang có `permissions: { contents: read }`. Thiếu gì?",
+        options: ["`packages: write`","`id-token: write`","`contents: write`","`deployments: write`"],
         answer: 1,
-        explain: "`id-token: write` cho phép job yêu cầu JWT OIDC. Các quyền khác không liên quan đến việc cấp token."
+        explain: "Khi job khai báo `permissions`, quyền không liệt kê về `none`. Muốn xin JWT phải có `id-token: write`; nó không cho ghi gì vào repo."
       },
       {
-        q: "Lợi ích chính của OIDC so với access key lưu trong secret?",
-        options: ["Workflow chạy nhanh hơn đáng kể","Không cần tạo IAM role trên AWS","Không còn credential dài hạn phải lưu","Không cần viết trust policy"],
+        q: "Log của một action độc hại bị lộ credential AWS lấy qua OIDC lúc 14:00. So với access key trong secret, thiệt hại khác thế nào?",
+        options: ["Không có thiệt hại, vì token OIDC đã được mã hoá","Như nhau, vì credential nào lộ cũng dùng được mãi mãi","Credential tự hết hạn sau khoảng một giờ, key thì sống tới khi có người xoá","Kẻ xấu chỉ đọc được dữ liệu, không thể ghi vì role của OIDC luôn chỉ đọc"],
         answer: 2,
-        explain: "OIDC loại bỏ key dài hạn và ràng buộc danh tính theo claim. Nó vẫn cần IAM role và trust policy."
+        explain: "OIDC không ngăn bị lộ, nó rút ngắn thời gian dùng được và ràng buộc nơi xin. Quyền ghi hay đọc do policy của role quyết định, không phải do OIDC."
       },
       {
-        q: "Điều kiện `sub` nào an toàn nhất cho role deploy production?",
-        options: ["repo:my-org/*", "*", "repo:my-org/task-api:environment:production", "repo:*:ref:refs/heads/main"],
-        answer: 2,
-        explain: "Giới hạn đúng repo và environment production. Các lựa chọn có dấu sao cho phép quá nhiều nguồn assume role."
+        q: "Repo tạo tháng 9/2026. Giá trị `sub` nào vừa khớp vừa chặt cho role production?",
+        options: ["repo:my-org@123456/task-api@456789:environment:production","repo:my-org/task-api:environment:production","repo:my-org@123456/*:environment:production","repo:my-org@123456/task-api@456789:*"],
+        answer: 0,
+        explain: "Repo mới có ID trong `sub`, nên dạng không ID không bao giờ khớp. Hai dạng có dấu sao cho phép repo khác trong tổ chức, hoặc PR và staging, mượn role production."
       }
     ]
   },
@@ -1573,7 +1753,8 @@ runs:
       {
         h: "Gọi reusable workflow từ repo dùng chung",
         p: [
-          "Repo `my-org/ci-templates` chứa workflow chuẩn. Các repo dịch vụ chỉ cần vài dòng. `secrets: inherit` chuyển toàn bộ secret của repo gọi sang, tiện nhưng rộng; truyền từng secret tường minh an toàn hơn. Tham chiếu tới workflow dùng chung cũng nên pin theo commit SHA, giống như action."
+          "Repo `my-org/ci-templates` chứa workflow chuẩn. Các repo dịch vụ chỉ cần vài dòng. `secrets: inherit` chuyển toàn bộ secret của repo gọi sang, tiện nhưng rộng; truyền từng secret tường minh an toàn hơn. Tham chiếu tới workflow dùng chung cũng nên pin theo commit SHA, giống như action.",
+          "Quyền của token đi từ ngoài vào trong và chỉ giảm. Nếu workflow được gọi có job xin `id-token: write` mà job gọi chỉ có `contents: read`, GitHub từ chối cả file ngay khi đọc, không chạy job nào. Hãy khai báo `permissions` ở job gọi, đúng bằng thứ workflow bên trong cần."
         ],
         code: {
           lang: "yaml",
@@ -1634,22 +1815,22 @@ jobs:
     ],
     quiz: [
       {
-        q: "Bạn muốn chuẩn hoá quy trình build, scan và deploy có duyệt cho 30 repo. Nên dùng gì?",
-        options: ["Composite action", "Reusable workflow", "Copy file workflow", "Script bash"],
+        q: "30 repo cần cùng một quy trình build, scan, deploy có người duyệt. Chọn gì để sửa một chỗ là đủ?",
+        options: ["Composite action chứa toàn bộ các bước deploy","Reusable workflow gọi qua `workflow_call`","Workflow mẫu chép vào từng repo khi tạo mới","Script bash chung tải về bằng `curl` lúc chạy"],
         answer: 1,
-        explain: "Reusable workflow chứa được nhiều job, environment và quy tắc duyệt. Composite action chỉ là một nhóm step trong một job."
+        explain: "Reusable workflow chứa được nhiều job, environment và cổng duyệt. Composite action chỉ là vài step nằm trong một job, không khai báo được environment riêng."
       },
       {
-        q: "Vì sao nên pin action theo commit SHA thay vì tag?",
-        options: ["SHA ngắn hơn và dễ đọc hơn tag","Tag có thể bị force-push, SHA thì không","GitHub không còn hỗ trợ tham chiếu theo tag","Action pin theo SHA chạy nhanh hơn"],
-        answer: 1,
-        explain: "Sự cố trivy-action 3/2026 là ví dụ tag bị ghi đè thành mã độc. SHA trỏ tới đúng một commit nên không thể bị thay; nhưng nếu action đó lại gọi action khác theo tag thì tầng bên trong vẫn có rủi ro."
+        q: "Dependabot mở PR đổi `actions/checkout@3d3c42e… # v7.0.1` sang SHA khác. Vì sao vẫn nên ghim SHA thay vì `@v7`?",
+        options: ["SHA giúp runner tải action nhanh hơn so với tag","GitHub sẽ ngừng hỗ trợ tham chiếu theo tag trong năm nay","Người giữ quyền repo action có thể dời tag sang code khác","Tag không dùng được trong workflow có secret"],
+        answer: 2,
+        explain: "Tag là con trỏ dời được, và đã bị dời thật trong sự cố trivy-action 3/2026. SHA trỏ đúng một commit; đổi SHA thì có PR để bạn xem."
       },
       {
-        q: "Trong composite action, step `run` bắt buộc phải có gì?",
-        options: ["`shell`", "`id`", "`env`", "`if`"],
+        q: "Composite action báo \"Required property is missing: shell\". Sửa ở đâu?",
+        options: ["Thêm `shell: bash` vào từng step `run` trong `action.yml`","Thêm `defaults.run.shell` vào workflow gọi action đó","Đổi `runs.using` từ `composite` sang `node24`","Thêm input tên `shell` để nơi gọi truyền giá trị vào"],
         answer: 0,
-        explain: "Composite action yêu cầu khai báo `shell` cho mỗi step run. Các thuộc tính khác là tuỳ chọn."
+        explain: "Composite action không thừa hưởng shell mặc định của workflow, nên mỗi step `run` phải tự khai báo. Đổi `using` sang node24 thì action phải là JavaScript."
       }
     ]
   },
@@ -1733,22 +1914,22 @@ jobs:
     ],
     quiz: [
       {
-        q: "Với workflow deploy production, cấu hình concurrency nào hợp lý?",
-        options: ["Nhóm theo `github.ref`, cancel-in-progress: true","Nhóm cố định theo môi trường, cancel-in-progress: false","Không dùng concurrency, cho các deploy chạy song song","Nhóm theo người commit, cancel-in-progress: true"],
-        answer: 1,
-        explain: "Deploy nên xếp hàng theo môi trường và không bị huỷ giữa chừng. Chạy song song dễ gây deploy chồng nhau."
-      },
-      {
-        q: "Vì sao không nên dùng self-hosted runner cho repo public?",
-        options: ["Vì GitHub tính phí cao hơn cho repo public","Vì self-hosted runner không hỗ trợ Linux","Vì repo public không gán được label runner","Vì PR từ fork có thể chạy code trên máy của bạn"],
+        q: "Push main lần hai khi lần một đang deploy production dở. Workflow có `cancel-in-progress: true` ở cấp workflow. Rủi ro?",
+        options: ["Lần hai bị bỏ qua nên bản mới không bao giờ lên","Hai lần cùng deploy song song và ghi đè lên nhau","GitHub tự rollback bản một rồi mới chạy bản hai","Deploy lần một bị cắt giữa chừng, hệ thống dở dang"],
         answer: 3,
-        explain: "Code không tin cậy chạy trên máy của bạn là rủi ro lớn nhất. Các lựa chọn còn lại không đúng."
+        explain: "Huỷ run giết mọi job đang chạy, kể cả lúc đã migrate mà chưa đổi image. Dùng `cancel-in-progress: ${{ github.event_name == 'pull_request' }}` và nhóm riêng cho deploy."
       },
       {
-        q: "Actions Runner Controller (ARC) mang lại lợi ích gì?",
-        options: ["Tạo runner tạm thời trên Kubernetes theo nhu cầu","Thay GitHub Actions bằng Jenkins chạy trên cluster","Tăng số phút miễn phí của GitHub-hosted runner","Tự sinh workflow YAML từ cấu trúc repo"],
+        q: "Repo public có self-hosted runner đặt trong mạng công ty. Mối nguy lớn nhất là gì?",
+        options: ["Runner tính phí theo phút như runner của GitHub","PR từ fork có thể chạy code lạ ngay trong mạng nội bộ","Label của runner bị công khai nên người khác dùng nhờ","Log của job không được lưu lại trên giao diện GitHub"],
+        answer: 1,
+        explain: "Ai cũng mở được PR vào repo public, và workflow của PR chạy trên máy của bạn. Runner tự host không bị GitHub tính phút."
+      },
+      {
+        q: "Nhóm deploy có `cancel-in-progress: false`, hàng đợi mặc định. Run A đang chạy, B rồi C tới sau. Kết quả?",
+        options: ["A xong, B bị huỷ khi C tới, sau đó C chạy","A xong rồi B chạy, xong B mới tới lượt C","A bị huỷ ngay, B và C chạy nối tiếp nhau","A, B, C chạy song song vì không cho phép huỷ"],
         answer: 0,
-        explain: "ARC tự co giãn runner dạng pod trên Kubernetes, mỗi job dùng runner mới. Nó không thay thế GitHub Actions hay tăng phút miễn phí."
+        explain: "Mặc định nhóm chỉ giữ một run chờ, run mới nhất thay run chờ cũ. Muốn mọi run lần lượt chạy đủ thì dùng `queue: max`."
       }
     ]
   },

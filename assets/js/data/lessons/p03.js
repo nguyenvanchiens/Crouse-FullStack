@@ -33,7 +33,7 @@ Object.assign(window.LESSON_CONTENT, {
         ],
         code: {
           lang: "typescript",
-          file: "src/auth/password.ts",
+          file: "src/demo/hash-demo.ts",
           src: `import { scrypt, randomBytes, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 
@@ -54,6 +54,25 @@ export async function verifyPassword(plain: string, stored: string) {
         }
       },
       {
+        h: "Tự đo để thấy thread pool",
+        p: [
+          "Chạy file dưới đây. Với pool 4 thread và máy từ 4 core trở lên, bốn lệnh đầu xong gần như cùng lúc, lệnh thứ năm xong muộn gấp đôi vì phải chờ một thread rảnh. Chạy lại với `UV_THREADPOOL_SIZE=5` thì cả năm lệnh xong cùng lúc.",
+          "Hàm `hashPassword` ở trên chỉ để minh hoạ thread pool. Tham số scrypt mặc định của Node (N = 2^14) thấp hơn mức OWASP khuyến nghị (N = 2^17), nên đừng chép vào dự án. Cách băm mật khẩu đúng nằm ở chương Bảo mật."
+        ],
+        code: {
+          lang: "javascript",
+          file: "pool.mjs",
+          src: `import { scrypt } from 'node:crypto';
+
+const t0 = performance.now();
+for (let i = 1; i <= 5; i++) {
+  scrypt('mat-khau', 'salt', 64, { N: 2 ** 16, maxmem: 2 ** 27 }, () => {
+    console.log(\`lệnh \${i} xong sau \${Math.round(performance.now() - t0)} ms\`);
+  });
+}`
+        }
+      },
+      {
         h: "Node phù hợp và không phù hợp với gì",
         p: [
           "Node rất mạnh với workload nặng I/O: REST/GraphQL API, gateway, realtime WebSocket, worker xử lý queue gọi dịch vụ khác. Node kém phù hợp khi phần lớn thời gian là tính toán CPU trên luồng chính, như xử lý ảnh, nén video, tính toán số lớn. Khi đó bạn cần worker threads, tách sang service khác, hoặc dùng ngôn ngữ khác cho phần đó."
@@ -67,28 +86,43 @@ export async function verifyPassword(plain: string, stored: string) {
       "Hàm *Sync chạy trên luồng chính và chặn toàn bộ server."
     ],
     pitfalls: [
-      "Dùng `bcrypt.hashSync`, `fs.readFileSync` trong request handler: chặn event loop. Dùng phiên bản async.",
-      "Nghĩ mỗi kết nối DB cần một thread của pool: không, socket mạng không đi qua thread pool.",
-      "Đặt `UV_THREADPOOL_SIZE` bên trong code sau khi đã dùng pool: pool đã được tạo, giá trị mới không có tác dụng. Đặt qua biến môi trường khi khởi động."
+      "Dùng `bcrypt.hashSync`, `fs.readFileSync` trong request handler: luồng chính đứng lại, mọi request khác cùng chậm. Triệu chứng: `/health/live` cũng chậm đúng lúc có người đăng nhập.",
+      "Tưởng mỗi kết nối DB cần một thread của pool rồi tăng `UV_THREADPOOL_SIZE` để chữa truy vấn chậm: socket mạng không đi qua thread pool, nên con số không đổi gì.",
+      "Đặt `process.env.UV_THREADPOOL_SIZE` trong code sau khi pool đã được tạo: không có tác dụng và không có cảnh báo. Đặt nó ở biến môi trường lúc khởi động process."
     ],
     quiz: [
       {
-        q: "Thao tác nào sau đây KHÔNG dùng thread pool của libuv?",
-        options: ["Đọc file bằng fs.readFile", "Hash bằng crypto.pbkdf2", "Nhận dữ liệu từ socket TCP", "Nén bằng zlib.gzip"],
-        answer: 2,
-        explain: "Network I/O dùng cơ chế thông báo của OS (epoll/kqueue/IOCP). fs, pbkdf2 và zlib chạy trên thread pool."
+        q: "API đang có 4 lệnh `scrypt` chạy cùng lúc, chiếm hết thread pool. Request nào vẫn được xử lý ngay, không phải chờ pool?",
+        options: [
+          "Request đọc một file bằng fs.readFile",
+          "Request đang chờ kết quả từ PostgreSQL",
+          "Request nén response bằng zlib.gzip",
+          "Request gọi tên miền qua dns.lookup"
+        ],
+        answer: 1,
+        explain: "Kết nối tới PostgreSQL là socket mạng, dùng epoll/kqueue/IOCP của hệ điều hành. `fs`, `zlib` và `dns.lookup` đều cần một thread của pool nên phải xếp hàng sau 4 lệnh scrypt."
       },
       {
         q: "Vì sao một process Node đơn luồng vẫn phục vụ được nhiều request đồng thời?",
-        options: ["V8 tự tạo một thread JavaScript riêng cho mỗi request", "Trong lúc request chờ I/O, luồng chính rảnh để xử lý request khác", "Node mặc định fork nhiều process theo số core của máy", "Hệ điều hành chia code JavaScript ra chạy song song trên các core"],
+        options: [
+          "V8 tự tạo một thread JavaScript riêng cho mỗi request",
+          "Trong lúc request chờ I/O, luồng chính rảnh để xử lý request khác",
+          "Node mặc định fork nhiều process theo số core của máy",
+          "Hệ điều hành chia code JavaScript ra chạy song song trên các core"
+        ],
         answer: 1,
         explain: "Mô hình non-blocking I/O cho phép luồng chính không đứng chờ. JavaScript vẫn chạy trên một luồng."
       },
       {
-        q: "Dùng `scryptSync` trong API đăng nhập gây hậu quả gì?",
-        options: ["Chỉ request đăng nhập đó chậm, request khác không ảnh hưởng", "Luồng chính bị chặn, mọi request khác phải chờ hash xong", "Node tự tăng số thread của pool để bù lại", "Hash chạy trên thread pool nên chỉ chiếm một thread"],
+        q: "Đồng nghiệp đổi `scrypt` thành `scryptSync` trong API đăng nhập \"cho code ngắn hơn\". Lúc 100 người cùng đăng nhập, bạn sẽ thấy gì?",
+        options: [
+          "Chỉ request đăng nhập chậm, các API khác không ảnh hưởng",
+          "Mọi API cùng chậm, kể cả API không dùng tới mật khẩu",
+          "Node tự tăng số thread của pool để bù lại phần chậm",
+          "CPU nhàn rỗi vì việc băm đã được đẩy sang thread khác"
+        ],
         answer: 1,
-        explain: "Hàm Sync chạy trực tiếp trên luồng chính nên toàn bộ server không xử lý được gì khác trong thời gian đó."
+        explain: "Hàm Sync chạy ngay trên luồng chính nên trong lúc băm không callback nào khác được chạy. Lựa chọn đầu chỉ đúng với bản async, khi việc băm nằm ở thread pool."
       }
     ]
   },
@@ -133,6 +167,12 @@ readFile(import.meta.filename, () => {
         }
       },
       {
+        h: "Vì sao tự chạy lại ra thứ tự khác",
+        p: [
+          "Quy tắc \"nextTick trước Promise\" đúng bên trong một callback. Nếu bạn viết hai dòng đó ở cấp cao nhất của một file ESM (`.mjs`, hoặc dự án có `\"type\": \"module\"`), Promise lại in trước, vì cả module đang chạy bên trong một microtask nên hàng đợi Promise được xả hết trước đã. Cùng đoạn code trong file `.cjs` thì `nextTick` in trước. Bài không sai, chỉ là nơi bạn đặt code khác nhau."
+        ]
+      },
+      {
         h: "Code CPU nặng chặn cả server",
         p: [
           "Event loop chỉ chuyển sang việc khác khi callback hiện tại chạy xong. Một vòng lặp tính toán 2 giây, một `JSON.parse` trên chuỗi 200MB, hay một regex bị backtracking thảm hoạ (ReDoS) đều giữ luồng chính. Trong thời gian đó, không request nào được trả lời, health check timeout, và Kubernetes có thể restart Pod.",
@@ -155,14 +195,14 @@ setInterval(() => {
       },
       {
         h: "Cách tránh chặn event loop",
+        p: [
+          "Cẩn thận với đệ quy `process.nextTick`: vì nextTick được xả hết trước khi sang pha tiếp theo, gọi nó liên tục sẽ làm I/O không bao giờ được xử lý (starvation)."
+        ],
         list: [
           "Luôn dùng API bất đồng bộ cho I/O.",
           "Xử lý dữ liệu lớn theo stream hoặc theo lô nhỏ, không nạp một lần.",
           "Đẩy việc CPU nặng sang worker thread hoặc background job.",
           "Giới hạn kích thước request body và kiểm tra regex với input do người dùng nhập."
-        ],
-        p: [
-          "Cẩn thận với đệ quy `process.nextTick`: vì nextTick được xả hết trước khi sang pha tiếp theo, gọi nó liên tục sẽ làm I/O không bao giờ được xử lý (starvation)."
         ]
       }
     ],
@@ -175,26 +215,42 @@ setInterval(() => {
     pitfalls: [
       "Lọc/sắp xếp mảng hàng trăm nghìn phần tử trong request handler: chuyển xuống database hoặc phân trang.",
       "Tin rằng `async` biến code CPU thành không chặn: hàm async vẫn chạy đồng bộ trên luồng chính cho đến `await` đầu tiên.",
-      "Dùng regex phức tạp (lồng quantifier) trên input người dùng: có thể gây ReDoS."
+      "Dùng regex phức tạp (lồng quantifier) trên input người dùng: có thể gây ReDoS.",
+      "Đặt liveness probe timeout 1 giây rồi để một `JSON.parse` chuỗi 200 MB chạy trong request: probe hụt vài lần liên tiếp và Kubernetes giết một Pod đang khoẻ."
     ],
     quiz: [
       {
-        q: "Callback của `setImmediate` chạy ở pha nào?",
-        options: ["timers", "poll", "check", "close callbacks"],
+        q: "Trong callback của `fs.readFile`, bạn gọi `setTimeout(a, 0)` rồi `setImmediate(b)`. Hàm nào chạy trước?",
+        options: [
+          "a, vì nó được đăng ký trước",
+          "a, vì timeout 0 nghĩa là chạy ngay",
+          "b, vì pha check đến ngay sau pha poll",
+          "Không đoán được, mỗi lần chạy một khác"
+        ],
         answer: 2,
-        explain: "setImmediate được thiết kế để chạy ở pha check, ngay sau poll."
+        explain: "Callback của readFile chạy ở pha poll, pha kế tiếp là check nên `setImmediate` luôn đi trước. \"Không đoán được\" chỉ đúng khi hai lệnh nằm ở cấp cao nhất của file, ngoài mọi callback I/O."
       },
       {
-        q: "Trong cùng một callback, thứ tự nào đúng?",
-        options: ["Promise → nextTick", "nextTick → Promise", "setTimeout → nextTick", "setImmediate → Promise"],
-        answer: 1,
-        explain: "Node xả hàng đợi nextTick trước, rồi đến Promise microtask, sau đó mới tới các pha của event loop."
+        q: "Một hàm trong thư viện gọi đệ quy `process.nextTick` liên tục để \"nhường CPU\". Triệu chứng nào hợp với cách viết đó?",
+        options: [
+          "Request treo vì pha poll không bao giờ tới lượt",
+          "Bộ nhớ tăng nhưng request vẫn được trả lời đều",
+          "Timer chạy sớm hơn hạn vì event loop quay nhanh",
+          "Không có gì, vì nextTick chạy ở vòng lặp kế tiếp"
+        ],
+        answer: 0,
+        explain: "Node xả hết hàng đợi nextTick trước khi sang pha khác, nên thêm mãi vào hàng đợi là I/O bị bỏ đói. Muốn thật sự nhường thì dùng `setImmediate`, nó để cho pha poll chạy xen kẽ."
       },
       {
-        q: "Viết `async function` chứa vòng lặp tính toán 3 giây có còn chặn server không?",
-        options: ["Không, vì hàm async tự chạy trên thread pool", "Có, vì vòng lặp đồng bộ vẫn chạy trên luồng chính", "Không, vì Promise tự chia nhỏ việc tính toán", "Chỉ chặn khi hàm được gọi mà không có await"],
+        q: "Endpoint `/report` là `async function` chứa vòng lặp tính toán 3 giây, không có `await` nào bên trong. Lúc nó chạy, `/health/live` ra sao?",
+        options: [
+          "Trả lời ngay, vì hàm async được chạy trên thread pool",
+          "Chờ tới 3 giây, vì vòng lặp đang giữ luồng chính",
+          "Trả lời ngay, vì Promise tự chia nhỏ phần tính toán",
+          "Bị từ chối kết nối, vì server chỉ nhận một request"
+        ],
         answer: 1,
-        explain: "async chỉ cho phép dùng await; phần tính toán đồng bộ vẫn giữ luồng chính cho đến khi xong."
+        explain: "`async` chỉ cho phép dùng `await`; phần đồng bộ vẫn chạy trên luồng chính. Kết nối vẫn được hệ điều hành nhận vào hàng đợi, nên client chờ chứ không bị từ chối."
       }
     ]
   },
@@ -240,26 +296,80 @@ console.log('Nén xong, RAM dùng gần như không đổi dù file lớn');`
       {
         h: "Stream trong API NestJS",
         p: [
-          "Khi cần trả file lớn hoặc báo cáo CSV, trả về `StreamableFile` thay vì đọc hết vào Buffer. Nest sẽ pipe stream vào response và đặt header phù hợp."
+          "Muốn xuất một triệu dòng, đừng gom thành một chuỗi khổng lồ rồi mới trả. Viết một async generator (hàm `async function*`, đã gặp ở chương JavaScript/TypeScript) lấy từng lô, đổi sang CSV rồi `yield`. `Readable.from()` biến generator thành stream, và generator chỉ chạy tiếp khi phía nhận đã lấy bớt dữ liệu, nên backpressure có sẵn.",
+          "Code dưới dùng kiểu `Task` của Task API, dự án bạn dựng dần từ phần Framework trở đi. Chưa có dự án thì đọc để hiểu cách chia lô."
+        ],
+        code: {
+          lang: "typescript",
+          file: "src/reports/csv.ts",
+          src: `import type { Task } from '../tasks/task.js';
+
+// Dấu phẩy, nháy kép hoặc xuống dòng trong ô: bọc bằng nháy kép và nhân đôi nháy bên trong
+const cell = (v: unknown) => {
+  const s = String(v ?? '');
+  return /[",\\n\\r]/.test(s) ? '"' + s.replaceAll('"', '""') + '"' : s;
+};
+
+// Mỗi lần yield là một lô, không phải một dòng: một triệu lần yield nhỏ chậm hơn hẳn
+export async function* tasksToCsv(batches: AsyncIterable<Task[]>) {
+  yield 'id,title,status,dueAt\\n';
+  for await (const rows of batches) {
+    yield rows.map((t) => [t.id, t.title, t.status, t.dueAt].map(cell).join(',') + '\\n').join('');
+  }
+}`
+        }
+      },
+      {
+        h: "Controller trả stream và chuyện lỗi giữa chừng",
+        p: [
+          "`StreamableFile` của Nest nối stream vào response và đặt header. Trang sau chỉ được đọc khi client đã nhận bớt trang trước.",
+          "Có một điều phải nhớ: khi byte đầu tiên đã đi, status 200 đã gửi và không sửa được nữa. Kiểm tra quyền, kiểm tra project tồn tại, mở thử file phải làm TRƯỚC khi trả stream. Trả một file có sẵn cũng vậy: `createReadStream` trỏ tới file không tồn tại chỉ báo lỗi sau khi response đã bắt đầu, nên hãy `await open(path)` trước, gặp mã `ENOENT` thì trả 404."
         ],
         code: {
           lang: "typescript",
           file: "src/reports/reports.controller.ts",
-          src: `import { Controller, Get, StreamableFile } from '@nestjs/common';
-import { createReadStream } from 'node:fs';
-import { join } from 'node:path';
+          src: `import { Controller, Get, Param, ParseUUIDPipe, StreamableFile } from '@nestjs/common';
+import { Readable } from 'node:stream';
+import { TasksService } from '../tasks/tasks.service.js';
+import { tasksToCsv } from './csv.js';
 
-@Controller('reports')
+@Controller('projects/:projectId/export')
 export class ReportsController {
-  @Get('monthly')
-  download(): StreamableFile {
-    const file = createReadStream(join(process.cwd(), 'exports/monthly.csv'));
-    return new StreamableFile(file, {
-      type: 'text/csv',
-      disposition: 'attachment; filename="monthly.csv"',
-    });
+  constructor(private readonly tasks: TasksService) {}
+
+  @Get()
+  export(@Param('projectId', ParseUUIDPipe) projectId: string) {
+    const csv = Readable.from(tasksToCsv(this.batches(projectId)));
+    return new StreamableFile(csv, { type: 'text/csv; charset=utf-8', disposition: 'attachment; filename="tasks.csv"' });
+  }
+
+  // Đọc từng trang 100 dòng; trang sau chỉ được lấy khi client đã nhận bớt trang trước
+  private async *batches(projectId: string) {
+    let cursor: string | undefined;
+    do {
+      const { data, page } = await this.tasks.list(projectId, { limit: 100, cursor });
+      yield data;
+      cursor = page.nextCursor ?? undefined;
+    } while (cursor);
   }
 }`
+        }
+      },
+      {
+        h: "Đo xem RAM có thật sự phẳng không",
+        p: [
+          "Đừng tin cảm giác. `process.memoryUsage().rss` là bộ nhớ process đang chiếm của hệ điều hành, tính bằng byte. Ghi lại đỉnh trong lúc xuất rồi so hai cách. Trên một máy thử, xuất 1 triệu dòng theo lô có đỉnh khoảng 90 MB, còn gom hết vào mảng rồi ghi một lần là khoảng 430 MB. Số của bạn sẽ khác, nhưng khoảng cách thì vẫn rõ."
+        ],
+        code: {
+          lang: "javascript",
+          file: "scripts/rss.mjs",
+          src: `let peak = 0;
+const timer = setInterval(() => { peak = Math.max(peak, process.memoryUsage().rss); }, 50);
+
+await exportCsv(); // hàm xuất cần đo
+
+clearInterval(timer);
+console.log('RSS đỉnh:', Math.round(peak / 1024 / 1024), 'MB');`
         }
       },
       {
@@ -277,26 +387,42 @@ export class ReportsController {
       "NestJS trả StreamableFile cho file lớn."
     ],
     pitfalls: [
-      "Dùng `.pipe()` nối nhiều stream mà không xử lý lỗi: một stream lỗi có thể làm rò rỉ file descriptor. Dùng `pipeline()`.",
-      "Bỏ qua giá trị trả về của `write()` trong vòng lặp ghi: bộ nhớ tăng không kiểm soát.",
-      "Gom toàn bộ chunk vào mảng rồi `Buffer.concat` \"cho tiện\": mất hết lợi ích của stream."
+      "Nối nhiều stream bằng `.pipe()` mà không xử lý lỗi: một stream lỗi thì các stream kia không được đóng, file descriptor rò dần tới khi gặp `EMFILE: too many open files`. Dùng `pipeline()`.",
+      "Bỏ qua giá trị trả về của `write()` trong vòng lặp ghi: dữ liệu dồn trong RAM, process chạy tốt với file nhỏ và bị OOM kill với file lớn.",
+      "Ghép CSV bằng `[a, b].join(\",\")` mà không escape: tiêu đề có dấu phẩy làm lệch cột, Excel mở ra sai mà không ai báo lỗi.",
+      "Ném lỗi khi đang stream rồi chờ filter trả JSON lỗi: header đã gửi, client chỉ thấy file bị cụt với status 200."
     ],
     quiz: [
       {
-        q: "`writable.write(chunk)` trả về `false` nghĩa là gì?",
-        options: ["Ghi thất bại, chunk vừa ghi đã bị mất", "Buffer nội bộ vượt highWaterMark, nên chờ sự kiện drain", "Stream đã đóng, mọi lần ghi sau sẽ lỗi", "Phải gọi end() ngay để kết thúc stream"],
+        q: "Script ghi 5 triệu dòng bằng `for (...) out.write(line)` chạy ổn với 10 nghìn dòng nhưng bị OOM với 5 triệu dòng. Nguyên nhân?",
+        options: [
+          "Mỗi lần write tạo một file descriptor mới nên hết tài nguyên",
+          "write trả false mà vòng lặp không chờ drain nên dữ liệu dồn lại",
+          "Stream mặc định chỉ nhận tối đa 16 KB rồi tự đóng",
+          "Vòng lặp for không dùng được chung với Writable stream"
+        ],
         answer: 1,
-        explain: "false là tín hiệu backpressure. Chunk vẫn được nhận, nhưng bạn nên chờ drain trước khi ghi tiếp."
+        explain: "`false` là tín hiệu \"chậm lại\". Chunk vẫn được nhận và nằm trong RAM, nên cứ ghi tiếp là bộ nhớ tăng mãi. Ngưỡng `highWaterMark` không đóng stream, nó chỉ là mốc để báo."
       },
       {
-        q: "Ưu điểm của `pipeline()` so với chuỗi `.pipe()`?",
-        options: ["Truyền dữ liệu nhanh gấp đôi nhờ chạy trên thread pool", "Khi một stream lỗi, lỗi được truyền ra và mọi stream được huỷ", "Bỏ hẳn cơ chế backpressure để đọc với tốc độ tối đa", "Tự gom mọi chunk vào bộ nhớ rồi ghi một lần cho gọn"],
-        answer: 1,
-        explain: "`.pipe()` không chuyển lỗi giữa các stream. `pipeline()` xử lý lỗi và đóng tài nguyên đúng cách."
+        q: "Bạn nối đọc file, gzip, ghi file bằng hai lần `.pipe()`. Ổ đĩa đầy giữa chừng. So với `pipeline()`, cách này thiếu điều gì?",
+        options: [
+          "Thiếu backpressure nên file nguồn bị đọc hết vào RAM",
+          "Thiếu bước nén vì .pipe() bỏ qua các Transform stream",
+          "Lỗi ở stream cuối không tự đóng hai stream phía trước",
+          "Không có tốc độ của thread pool nên chạy chậm một nửa"
+        ],
+        answer: 2,
+        explain: "`.pipe()` có backpressure, nhưng không truyền lỗi: file nguồn vẫn mở. `pipeline()` huỷ mọi stream khi một stream lỗi và trả lỗi về một chỗ."
       },
       {
         q: "Endpoint export file 1GB bằng `readFile` rồi `res.send`, khi 5 người tải cùng lúc sẽ ra sao?",
-        options: ["Không vấn đề, file được đọc từ cache của OS", "Process cần khoảng 5GB RAM, dễ bị OOM kill", "Node tự chuyển readFile sang stream khi file lớn", "Chỉ chậm hơn một chút vì đọc đĩa tuần tự"],
+        options: [
+          "Không vấn đề, file được đọc từ cache của OS",
+          "Process cần khoảng 5GB RAM, dễ bị OOM kill",
+          "Node tự chuyển readFile sang stream khi file lớn",
+          "Chỉ chậm hơn một chút vì đọc đĩa tuần tự"
+        ],
         answer: 1,
         explain: "Mỗi request nạp toàn bộ file vào RAM. Dùng stream thì mỗi request chỉ tốn vài chục KB buffer."
       }
@@ -323,23 +449,34 @@ export class ReportsController {
         code: {
           lang: "typescript",
           file: "src/heavy/run-in-worker.ts",
-          src: `import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
+          src: `import { Worker } from 'node:worker_threads';
+
+export function fibInWorker(n: number): Promise<number> {
+  return new Promise((resolve, reject) => {
+    // Trỏ tới file .js đã biên dịch, tính từ vị trí của chính module này
+    const worker = new Worker(new URL('./fib.worker.js', import.meta.url), { workerData: n });
+    worker.once('message', resolve);
+    worker.once('error', reject); // lỗi ném ra trong worker
+    worker.once('exit', (code) => { if (code !== 0) reject(new Error(\`Worker thoát với mã \${code}\`)); });
+  });
+}`
+        }
+      },
+      {
+        h: "Phần chạy trong worker nằm ở file riêng",
+        p: [
+          "Dự án của khóa dùng ESM nên không có `__filename`; vị trí file lấy từ `import.meta.url`. Tách phần tính toán ra một file riêng để worker không nạp cả ứng dụng. Để ý đuôi `.js`: lúc chạy, worker nạp file đã biên dịch trong `dist/`."
+        ],
+        code: {
+          lang: "typescript",
+          file: "src/heavy/fib.worker.ts",
+          src: `import { parentPort, workerData } from 'node:worker_threads';
 
 function fib(n: number): number {
   return n < 2 ? n : fib(n - 1) + fib(n - 2);
 }
 
-if (!isMainThread) {
-  parentPort!.postMessage(fib(workerData as number));
-}
-
-export function fibInWorker(n: number): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const worker = new Worker(__filename, { workerData: n });
-    worker.once('message', resolve);
-    worker.once('error', reject);
-  });
-}`
+parentPort!.postMessage(fib(workerData as number));`
         }
       },
       {
@@ -371,26 +508,43 @@ export function fibInWorker(n: number): Promise<number> {
     pitfalls: [
       "Dùng worker threads để \"tăng tốc\" gọi database: I/O vốn đã không chặn, chỉ thêm overhead.",
       "Chạy cluster 8 process trong container chỉ được cấp 1 CPU: các process tranh nhau, còn chậm hơn.",
-      "Lưu session trong RAM khi chạy nhiều process/replica: request sau có thể tới process khác. Dùng Redis."
+      "Lưu session trong RAM khi chạy nhiều process/replica: request sau có thể tới process khác. Dùng Redis.",
+      "Chép mẫu cũ dùng `new Worker(__filename)` vào dự án ESM: chết ngay với `ReferenceError: __filename is not defined`. Dùng `new URL(\"./ten-file.js\", import.meta.url)`.",
+      "Tạo một worker cho mỗi request: 200 request cùng lúc là 200 thread, RAM vọt lên và còn chậm hơn chạy tuần tự. Dùng pool có kích thước cố định và cho việc xếp hàng."
     ],
     quiz: [
       {
-        q: "Tác vụ nào hưởng lợi rõ nhất từ worker threads?",
-        options: ["Chạy query PostgreSQL", "Gọi API thanh toán bên ngoài", "Resize ảnh bằng JavaScript thuần", "Đọc key từ Redis"],
+        q: "Đo thấy bốn việc sau đều làm request chậm. Việc nào nhanh hơn rõ khi chuyển sang worker thread?",
+        options: [
+          "Truy vấn PostgreSQL mất 800 ms do thiếu index",
+          "Gọi API vận chuyển mất 2 giây mới có trả lời",
+          "Tính bảng lương 800 ms bằng vòng lặp thuần",
+          "Đọc 500 key từ Redis, mỗi key một lượt đi về"
+        ],
         answer: 2,
-        explain: "Worker threads giải quyết tác vụ CPU-bound. Các lựa chọn khác là I/O, vốn không chặn event loop."
+        explain: "Chỉ việc tính toán giữ luồng chính mới được lợi. Ba việc còn lại là chờ I/O: đưa sang worker thì vẫn chờ đúng ngần ấy thời gian."
       },
       {
         q: "Trên Kubernetes, cách phổ biến để tận dụng nhiều core cho API Node là gì?",
-        options: ["Một process mỗi container, tăng số replica", "Chạy cluster 8 process trong mỗi container", "Tăng UV_THREADPOOL_SIZE bằng số core", "Tạo một worker thread cho mỗi request"],
+        options: [
+          "Một process mỗi container, tăng số replica",
+          "Chạy cluster 8 process trong mỗi container",
+          "Tăng UV_THREADPOOL_SIZE bằng số core",
+          "Tạo một worker thread cho mỗi request"
+        ],
         answer: 0,
         explain: "Orchestrator scale replica dễ quản lý hơn. Cluster trong container thêm phức tạp và cần cấp CPU tương ứng."
       },
       {
-        q: "Dữ liệu gửi qua `postMessage` giữa các worker thread mặc định được xử lý thế nào?",
-        options: ["Chia sẻ tham chiếu trực tiếp", "Sao chép theo structured clone", "Chuyển qua file tạm", "Bị chuyển thành chuỗi JSON bắt buộc"],
-        answer: 1,
-        explain: "Mặc định dữ liệu được clone. Muốn tránh sao chép, dùng transfer ArrayBuffer hoặc SharedArrayBuffer."
+        q: "Bạn gửi một mảng 200 MB sang worker bằng `postMessage` và thấy luồng chính khựng lại. Vì sao?",
+        options: [
+          "Mảng được chép theo structured clone ngay trên luồng gửi",
+          "Worker khoá heap chung trong lúc đọc mảng vừa nhận",
+          "Dữ liệu phải ghi ra file tạm rồi worker mới đọc lên",
+          "postMessage chờ worker xử lý xong rồi mới trả về"
+        ],
+        answer: 0,
+        explain: "Mặc định dữ liệu bị sao chép, và việc chép chạy đồng bộ trên luồng gửi. Muốn tránh thì chuyển quyền sở hữu `ArrayBuffer` qua tham số thứ hai. Hai luồng không dùng chung heap nên không có chuyện khoá."
       }
     ]
   },
@@ -401,6 +555,12 @@ export function fibInWorker(n: number): Promise<number> {
     ],
     sections: [
       {
+        h: "Cài đặt",
+        p: [
+          "Bài này dùng hai gói: `npm i @nestjs/config@12 zod@4`. Zod là thư viện kiểm tra dữ liệu lúc chạy; cả khóa dùng nó cho biến môi trường lẫn body request."
+        ]
+      },
+      {
         h: "Vì sao không hard-code cấu hình",
         p: [
           "Cùng một image cần chạy ở dev, staging và production với database, khoá bí mật và mức log khác nhau. Nếu URL database hay JWT secret nằm trong code, bạn phải build lại cho mỗi môi trường và secret nằm luôn trong git. Nguyên tắc: code giống nhau ở mọi nơi, chỉ cấu hình thay đổi, và cấu hình đến từ biến môi trường.",
@@ -410,7 +570,8 @@ export function fibInWorker(n: number): Promise<number> {
       {
         h: "Fail fast khi khởi động",
         p: [
-          "Thiếu `DATABASE_URL` mà ứng dụng vẫn khởi động, bạn chỉ phát hiện khi request đầu tiên chạm DB, có khi là lúc 3 giờ sáng. Validate toàn bộ env ngay khi khởi động: thiếu hoặc sai kiểu thì in lỗi rõ ràng và thoát với exit code khác 0. Trên Kubernetes, Pod sẽ ở trạng thái CrashLoopBackOff, rolling update dừng lại và bản cũ tiếp tục phục vụ."
+          "Thiếu `DATABASE_URL` mà ứng dụng vẫn khởi động, bạn chỉ phát hiện khi request đầu tiên chạm DB, có khi là lúc 3 giờ sáng. Validate toàn bộ env ngay khi khởi động: thiếu hoặc sai kiểu thì in lỗi rõ ràng và thoát với exit code khác 0. Trên Kubernetes, Pod sẽ ở trạng thái CrashLoopBackOff, rolling update dừng lại và bản cũ tiếp tục phục vụ.",
+          "Để ý hai dòng URL. `z.url()` không kèm `protocol` vẫn nhận `localhost:5432/app`, vì `localhost:` trông giống một giao thức. Người quên gõ `postgres://` sẽ qua được bước kiểm tra rồi mới lỗi lúc kết nối. Trong chương này ứng dụng chưa nối PostgreSQL và Redis, nhưng khai báo sẵn để các chương sau không phải đổi schema."
         ],
         code: {
           lang: "typescript",
@@ -419,11 +580,12 @@ export function fibInWorker(n: number): Promise<number> {
 
 export const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
-  PORT: z.coerce.number().int().positive().default(3000),
-  DATABASE_URL: z.string().url(),
-  REDIS_URL: z.string().url(),
+  PORT: z.coerce.number().int().min(1).max(65535).default(3000),
+  DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }), // "localhost:5432/app" bị từ chối
+  REDIS_URL: z.url({ protocol: /^rediss?$/ }),
   JWT_SECRET: z.string().min(32),
   LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error']).default('info'),
+  ENABLE_DOCS: z.enum(['true', 'false']).default('false').transform((v) => v === 'true'),
 });
 
 export type Env = z.infer<typeof envSchema>;
@@ -431,8 +593,9 @@ export type Env = z.infer<typeof envSchema>;
 export function validateEnv(raw: Record<string, unknown>): Env {
   const result = envSchema.safeParse(raw);
   if (!result.success) {
-    console.error('Cấu hình không hợp lệ:', result.error.issues);
-    throw new Error('Invalid environment variables');
+    // Chỉ in tên biến và lý do, không in giá trị: giá trị có thể là secret
+    const lines = result.error.issues.map((i) => \`  \${i.path.join('.')}: \${i.message}\`);
+    throw new Error('Cấu hình không hợp lệ:\\n' + lines.join('\\n'));
   }
   return result.data;
 }`
@@ -448,7 +611,7 @@ export function validateEnv(raw: Record<string, unknown>): Env {
           file: "src/app.module.ts",
           src: `import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
-import { validateEnv } from './config/env';
+import { validateEnv } from './config/env.js';
 
 @Module({
   imports: [
@@ -463,19 +626,25 @@ import { validateEnv } from './config/env';
 export class AppModule {}
 
 // Dùng: constructor(private config: ConfigService<Env, true>) {}
-// this.config.get('PORT', { infer: true }) // kiểu number`
+// this.config.get('PORT', { infer: true }) // kiểu number
+
+// .env.example (commit file này, không commit .env)
+// PORT=3000
+// DATABASE_URL=postgres://app:app@localhost:5432/app
+// REDIS_URL=redis://localhost:6379
+// JWT_SECRET=thay-bang-chuoi-ngau-nhien-tu-32-ky-tu`
         }
       },
       {
         h: "Nguồn cấu hình và secret",
+        p: [
+          "Không log toàn bộ object cấu hình khi khởi động, vì sẽ in luôn secret ra log."
+        ],
         list: [
           "Dev: file `.env` (không commit), có `.env.example` mô tả các biến. Node 24 hỗ trợ sẵn `node --env-file=.env`.",
           "CI/CD: biến và secret của nền tảng (GitHub Actions secrets).",
           "Production: orchestrator nạp từ secret manager (AWS Secrets Manager, Kubernetes Secret, Vault).",
           "Cấu hình không nhạy cảm và ít đổi (danh sách feature, timeout) có thể để giá trị mặc định trong schema."
-        ],
-        p: [
-          "Không log toàn bộ object cấu hình khi khởi động, vì sẽ in luôn secret ra log."
         ]
       }
     ],
@@ -493,22 +662,37 @@ export class AppModule {}
     ],
     quiz: [
       {
-        q: "Vì sao nên validate env ngay khi khởi động?",
-        options: ["Để request chạy nhanh hơn nhờ cache cấu hình", "Để lỗi cấu hình lộ ra lúc deploy, trước khi nhận traffic", "Vì NestJS không khởi động được nếu thiếu bước này", "Để giá trị secret được mã hoá trong bộ nhớ"],
-        answer: 1,
-        explain: "Fail fast làm lỗi hiện ra ngay khi deploy, rolling update dừng lại và bản cũ vẫn phục vụ."
-      },
-      {
-        q: "`process.env.PORT` có kiểu gì trong runtime?",
-        options: ["number", "string hoặc undefined", "number nếu giá trị là số, còn lại string", "boolean hoặc string"],
-        answer: 1,
-        explain: "Biến môi trường luôn là chuỗi hoặc không tồn tại. Cần `z.coerce.number()` hoặc tự parse."
-      },
-      {
-        q: "Cách cung cấp JWT_SECRET cho production phù hợp nhất?",
-        options: ["Hard-code làm hằng số trong code", "Ghi vào Dockerfile bằng lệnh ENV", "Nạp từ secret manager lúc container chạy", "Commit file .env.production vào repo"],
+        q: "Bản deploy mới thiếu `DATABASE_URL` trên production. Có validate env lúc khởi động thì khác gì so với không có?",
+        options: [
+          "Ứng dụng tự lấy lại giá trị của bản đang chạy trước đó",
+          "Request đầu tiên chậm hơn vì phải kiểm tra lại cấu hình",
+          "Pod mới không lên được, bản cũ tiếp tục phục vụ người dùng",
+          "Không khác, vì Kubernetes tự phát hiện biến bị thiếu"
+        ],
         answer: 2,
-        explain: "Secret không được nằm trong code, image hay git. Orchestrator nạp nó vào môi trường lúc chạy."
+        explain: "App thoát ngay nên Pod mới không bao giờ sẵn sàng và rolling update dừng lại. Không validate thì Pod mới vẫn lên, bản cũ bị thay hết, và lỗi hiện ra ở request của khách."
+      },
+      {
+        q: "Bạn đặt `ENABLE_CACHE=false` nhưng cache vẫn bật. Code viết `if (process.env.ENABLE_CACHE)`. Lỗi nằm ở đâu?",
+        options: [
+          "Node chỉ đọc biến môi trường viết thường",
+          "Chuỗi \"false\" không rỗng nên vẫn là truthy",
+          "process.env chỉ có giá trị sau khi app khởi động",
+          "Phải đặt giá trị 0 thì Node mới hiểu là tắt"
+        ],
+        answer: 1,
+        explain: "Biến môi trường luôn là chuỗi, và chuỗi `\"false\"` là truthy. Đặt `0` cũng hỏng y như vậy vì `\"0\"` là chuỗi không rỗng. Phải parse tường minh thành boolean."
+      },
+      {
+        q: "Bạn cần đưa `JWT_SECRET` lên production. Cách nào tránh được cả lộ qua git lẫn lộ qua image?",
+        options: [
+          "Khai báo hằng số trong file config riêng của production",
+          "Ghi vào Dockerfile bằng lệnh ENV rồi build lại image",
+          "Commit file .env.production và giới hạn quyền xem repo",
+          "Nạp từ secret manager vào môi trường lúc container chạy"
+        ],
+        answer: 3,
+        explain: "Secret trong code hay file commit nằm mãi trong lịch sử git. Secret trong lệnh `ENV` đọc được bằng `docker history` hoặc `docker inspect` bởi bất kỳ ai kéo được image."
       }
     ]
   },
@@ -521,56 +705,71 @@ export class AppModule {}
         h: "Điều gì xảy ra khi Pod bị dừng",
         p: [
           "Mỗi lần deploy, scale down hay node bị thu hồi, Kubernetes dừng Pod cũ. Trình tự: Pod được đánh dấu Terminating và bị gỡ khỏi Service endpoints (song song, không đợi nhau), hook `preStop` chạy nếu có, container nhận SIGTERM, và sau `terminationGracePeriodSeconds` (mặc định 30 giây) nếu vẫn chưa thoát thì bị SIGKILL.",
-          "Nếu ứng dụng thoát ngay khi nhận SIGTERM, các request đang xử lý bị cắt giữa chừng, transaction dở dang, job BullMQ đang chạy bị bỏ lại. Người dùng thấy lỗi 502 mỗi lần bạn deploy."
+          "Nếu ứng dụng thoát ngay khi nhận SIGTERM, các request đang xử lý bị cắt giữa chừng, transaction dở dang, việc nền đang chạy bị bỏ lại. Người dùng thấy lỗi 502 mỗi lần bạn deploy."
         ]
       },
       {
         h: "Trình tự shutdown đúng",
+        p: [
+          "Vì gỡ endpoint và gửi SIGTERM diễn ra song song, trong vài giây đầu vẫn có thể có request mới tới. Nhiều đội thêm `preStop` sleep ngắn (ví dụ 5 giây) để load balancer kịp cập nhật trước khi ứng dụng đóng server.",
+          "Kubernetes gỡ Pod khỏi Service khi readiness probe thất bại. Readiness là endpoint trả lời câu \"gửi request cho tôi được chưa\", khác với liveness là \"tôi còn sống không\". Lúc đang tắt, readiness trả 503 nhưng liveness vẫn phải trả 200, nếu không Pod bị giết trước khi kịp xong việc."
+        ],
         list: [
           "Nhận SIGTERM: chuyển readiness sang không sẵn sàng để không nhận traffic mới.",
           "Ngừng nhận kết nối mới (`server.close()`), chờ request đang xử lý hoàn tất.",
-          "Dừng consumer: worker BullMQ chờ job hiện tại xong (`worker.close()`), ngừng lấy job mới.",
+          "Dừng tiến trình xử lý hàng đợi (nếu có): chờ job đang làm xong, ngừng lấy job mới. Cách làm với BullMQ nằm ở bài Background jobs.",
           "Đóng kết nối ra ngoài: database pool, Redis, message broker.",
-          "Thoát với exit code 0, trước khi hết grace period."
-        ],
-        p: [
-          "Vì gỡ endpoint và gửi SIGTERM diễn ra song song, trong vài giây đầu vẫn có thể có request mới tới. Nhiều đội thêm `preStop` sleep ngắn (ví dụ 5 giây) để load balancer kịp cập nhật trước khi ứng dụng đóng server."
+          "Thoát trước khi hết grace period."
         ]
       },
       {
         h: "Graceful shutdown trong NestJS",
         p: [
-          "Nest chỉ lắng nghe tín hiệu hệ thống khi bạn gọi `app.enableShutdownHooks()`. Khi nhận tín hiệu, Nest gọi lần lượt `onModuleDestroy`, `beforeApplicationShutdown`, đóng HTTP server, rồi `onApplicationShutdown` của các provider. Bạn đặt logic dọn dẹp vào các hook này."
+          "Nest chỉ lắng nghe tín hiệu hệ thống khi bạn gọi `app.enableShutdownHooks()`. Khi nhận tín hiệu, Nest gọi lần lượt `onModuleDestroy`, `beforeApplicationShutdown`, đóng HTTP server, rồi `onApplicationShutdown` của các provider. Bạn đặt logic dọn dẹp vào các hook này.",
+          "Không có `useProcessExit`, Nest chạy hook xong sẽ gửi lại chính tín hiệu đó cho process, nên bạn thấy mã thoát 143 (128 + 15). Đó là bình thường. Có `useProcessExit: true` thì thoát với mã 0 và log kịp được ghi hết. Hàm `configureApp` gom phần cài đặt chung của app, bạn sẽ viết nó ở phần Framework."
         ],
         code: {
           lang: "typescript",
           file: "src/main.ts",
-          src: `import { NestFactory } from '@nestjs/core';
-import { AppModule } from './app.module';
+          src: `import { ConfigService } from '@nestjs/config';
+import { NestFactory } from '@nestjs/core';
+import { AppModule } from './app.module.js';
+import { configureApp } from './app.setup.js';
+import type { Env } from './config/env.js';
 
-async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
-  app.enableShutdownHooks(); // lắng nghe SIGTERM, SIGINT
-  await app.listen(process.env.PORT ?? 3000, '0.0.0.0');
-}
-bootstrap();
+const app = configureApp(await NestFactory.create(AppModule));
+app.enableShutdownHooks([], { useProcessExit: true }); // tắt xong thì thoát với mã 0
+const config = app.get<ConfigService<Env, true>>(ConfigService);
+await app.listen(config.get('PORT', { infer: true }), '0.0.0.0');`
+        }
+      },
+      {
+        h: "Readiness và giới hạn thời gian tắt",
+        p: [
+          "Hai việc hay bị bỏ quên nhất là báo \"đừng gửi thêm request\" và tự thoát khi tắt quá lâu. `onModuleDestroy` là hook chạy đầu tiên, khi HTTP server vẫn còn nhận request, nên đặt cả hai ở đây. `HealthController` đọc cờ `shuttingDown` để trả 503 ở `/health/ready`."
+        ],
+        code: {
+          lang: "typescript",
+          file: "src/health/readiness.service.ts",
+          src: `import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
+import { setTimeout as sleep } from 'node:timers/promises';
 
-// src/queue/email.worker.ts
-import { Injectable, OnApplicationShutdown } from '@nestjs/common';
-import { Worker } from 'bullmq';
-import IORedis from 'ioredis';
+const DRAIN_MS = Number(process.env.SHUTDOWN_DRAIN_MS ?? 5_000); // chờ load balancer thấy 503
+const FORCE_EXIT_MS = 25_000; // phải ngắn hơn grace period 30 giây của Kubernetes
 
 @Injectable()
-export class EmailWorker implements OnApplicationShutdown {
-  private connection = new IORedis(process.env.REDIS_URL!, { maxRetriesPerRequest: null });
-  private worker = new Worker('email', async (job) => { /* ... */ }, {
-    connection: this.connection,
-  });
+export class ReadinessService implements OnModuleDestroy {
+  private readonly logger = new Logger(ReadinessService.name);
+  shuttingDown = false;
 
-  async onApplicationShutdown(signal?: string) {
-    // Chờ job đang chạy xong, không nhận job mới
-    await this.worker.close();
-    await this.connection.quit();
+  // Chạy đầu tiên khi nhận SIGTERM, lúc này HTTP server vẫn còn nhận request
+  async onModuleDestroy() {
+    this.shuttingDown = true; // GET /health/ready trả 503 từ đây
+    setTimeout(() => {
+      this.logger.error('Tắt quá hạn, tự thoát với mã 1');
+      process.exit(1);
+    }, FORCE_EXIT_MS).unref(); // unref: timer này không giữ process sống
+    await sleep(DRAIN_MS);
   }
 }`
         }
@@ -578,14 +777,15 @@ export class EmailWorker implements OnApplicationShutdown {
       {
         h: "Kiểm tra và các chi tiết hay quên",
         p: [
-          "Thử bằng `docker stop` hoặc `kill -TERM <pid>` khi đang có request chậm: request phải hoàn tất và process thoát trong vài giây. Nếu container luôn mất đúng 10 giây mới dừng, tín hiệu không tới được Node (xem bài HEALTHCHECK & tín hiệu ở chương Docker).",
-          "Đặt timeout cho quá trình shutdown ngắn hơn grace period, để nếu có kết nối treo, bạn vẫn tự thoát có kiểm soát và ghi log, thay vì bị SIGKILL. Với job dài hơn grace period, thiết kế job idempotent để chạy lại an toàn."
+          "Thử bằng `kill -TERM <pid>` (Linux, macOS, WSL) hoặc `docker stop` khi đang có request chậm: request phải hoàn tất và process thoát trong vài giây. Nếu container luôn mất đúng 10 giây mới dừng, tín hiệu không tới được Node (xem bài HEALTHCHECK & tín hiệu ở chương Docker).",
+          "Đặt timeout cho quá trình shutdown ngắn hơn grace period, để nếu có kết nối treo, bạn vẫn tự thoát có kiểm soát và ghi log, thay vì bị SIGKILL. Với job dài hơn grace period, thiết kế job idempotent để chạy lại an toàn.",
+          "Trên Windows, SIGTERM không tới được process Node: lệnh tắt process giết ngay lập tức. Chạy trong terminal rồi bấm Ctrl+C (SIGINT) để thử các hook, hoặc thử trong WSL/Docker."
         ]
       }
     ],
     summary: [
       "Kubernetes gửi SIGTERM, chờ grace period (mặc định 30s), rồi SIGKILL.",
-      "Trình tự: ngừng nhận mới → xong request dở → dừng consumer → đóng DB/Redis → thoát.",
+      "Trình tự: readiness trả 503 → ngừng nhận mới → xong request dở → dừng việc nền → đóng DB/Redis → thoát.",
       "NestJS cần app.enableShutdownHooks() để chạy các hook shutdown.",
       "preStop sleep ngắn giúp tránh request tới sau khi server đóng.",
       "Job dài phải idempotent vì có thể bị ngắt."
@@ -593,26 +793,42 @@ export class EmailWorker implements OnApplicationShutdown {
     pitfalls: [
       "Quên `enableShutdownHooks()`: các hook `onApplicationShutdown` không bao giờ chạy.",
       "Gọi `process.exit()` ngay trong handler SIGTERM: cắt đứt request đang xử lý.",
-      "Chạy bằng `npm start` trong container nên SIGTERM không tới Node: dùng `CMD [\"node\", \"dist/main.js\"]` và tini."
+      "Chạy bằng `npm start` trong container nên SIGTERM không tới Node: dùng `CMD [\"node\", \"dist/main.js\"]` và tini.",
+      "Cho liveness cũng trả lỗi khi đang tắt: Kubernetes coi Pod đã chết và giết sớm, đúng lúc request dở đang chạy nốt."
     ],
     quiz: [
       {
-        q: "Mặc định Kubernetes chờ bao lâu sau SIGTERM trước khi gửi SIGKILL?",
-        options: ["5 giây", "10 giây", "30 giây", "Không bao giờ"],
+        q: "Pod có một request xuất báo cáo mất 45 giây. Deploy bản mới với cấu hình Kubernetes mặc định. Request đó sẽ ra sao?",
+        options: [
+          "Bị cắt ở khoảng giây thứ 10, giống như docker stop",
+          "Chạy xong, vì Kubernetes chờ mọi kết nối đóng lại",
+          "Bị cắt ở khoảng giây thứ 30 khi Pod nhận SIGKILL",
+          "Được chuyển nguyên trạng thái sang Pod của bản mới"
+        ],
         answer: 2,
-        explain: "terminationGracePeriodSeconds mặc định là 30 giây. 10 giây là mặc định của `docker stop`."
+        explain: "`terminationGracePeriodSeconds` mặc định là 30 giây, hết hạn là SIGKILL. 10 giây là mặc định của `docker stop`. Việc dài hơn grace period nên đưa vào job nền."
       },
       {
-        q: "Trong NestJS, điều kiện để onApplicationShutdown được gọi khi nhận SIGTERM là gì?",
-        options: ["Đánh dấu provider bằng @Global() trong module gốc", "Gọi app.enableShutdownHooks() trong bootstrap", "Đăng ký provider vào mảng exports của AppModule", "Chạy ứng dụng qua PM2 để PM2 chuyển tiếp tín hiệu"],
+        q: "Bạn viết `onApplicationShutdown` để đóng pool DB, nhưng khi container dừng không thấy dòng log nào của hook. Kiểm tra điều gì trước?",
+        options: [
+          "Provider đó đã được đánh dấu @Global() hay chưa",
+          "main.ts đã gọi app.enableShutdownHooks() hay chưa",
+          "Provider đó đã nằm trong exports của module hay chưa",
+          "Hook đó đã trả về một Promise được resolve hay chưa"
+        ],
         answer: 1,
-        explain: "Nest không tự lắng nghe tín hiệu hệ thống; cần enableShutdownHooks()."
+        explain: "Nest không tự lắng nghe tín hiệu hệ thống. Hook chạy với mọi provider bình thường, không cần `@Global()` hay `exports`; hàm đồng bộ cũng được gọi."
       },
       {
-        q: "Vì sao nên có preStop sleep vài giây?",
-        options: ["Để Pod giảm CPU trước khi bị dừng hẳn", "Vì gỡ khỏi endpoint và SIGTERM diễn ra song song", "Để kịp chạy migration trước khi Pod mới lên", "Vì thời gian sleep được cộng thêm vào grace period"],
-        answer: 1,
-        explain: "Load balancer và kube-proxy cần thời gian cập nhật. Đóng server ngay có thể làm request mới bị từ chối."
+        q: "Đã có graceful shutdown, nhưng mỗi lần deploy vẫn có vài lỗi 502 trong hai giây đầu. Nguyên nhân hợp lý nhất?",
+        options: [
+          "Server đóng cổng trước khi load balancer kịp gỡ Pod",
+          "Migration chạy cùng lúc với Pod cũ đang phục vụ",
+          "Pod mới nhận SIGTERM nhầm từ Deployment trước",
+          "Grace period quá dài nên Pod cũ giữ kết nối mãi"
+        ],
+        answer: 0,
+        explain: "Gỡ khỏi Service và gửi SIGTERM diễn ra song song, nên vài giây đầu vẫn có request tới Pod đang tắt. Cho readiness trả 503 và chờ vài giây rồi mới đóng server."
       }
     ]
   },
@@ -701,19 +917,34 @@ declare function findProject(id: string): Promise<unknown>;`
     quiz: [
       {
         q: "Express nhận biết error middleware dựa vào đâu?",
-        options: ["Tên hàm có chứa chữ error", "Hàm khai báo đúng 4 tham số", "Hàm được đăng ký bằng app.error()", "Hàm được đặt sau mọi route"],
+        options: [
+          "Tên hàm có chứa chữ error",
+          "Hàm khai báo đúng 4 tham số",
+          "Hàm được đăng ký bằng app.error()",
+          "Hàm được đặt sau mọi route"
+        ],
         answer: 1,
         explain: "Express kiểm tra số tham số của hàm (function.length). Đúng 4 tham số là error middleware."
       },
       {
         q: "Trong Express 5, handler async ném lỗi thì điều gì xảy ra?",
-        options: ["Process crash vì unhandled rejection", "Request treo tới khi client timeout", "Lỗi được chuyển tới error middleware", "Express bỏ qua và trả 404 mặc định"],
+        options: [
+          "Process crash vì unhandled rejection",
+          "Request treo tới khi client timeout",
+          "Lỗi được chuyển tới error middleware",
+          "Express bỏ qua và trả 404 mặc định"
+        ],
         answer: 2,
         explain: "Express 5 bắt Promise bị reject và gọi next(err). Express 4 thì không."
       },
       {
         q: "Vì sao middleware `express.json()` phải đứng trước route POST?",
-        options: ["Vì body parser đặt sau sẽ parse lại body hai lần", "Vì middleware chạy theo thứ tự đăng ký, route cần req.body đã parse", "Vì Express báo lỗi khởi động nếu route đứng trước", "Vì express.json() còn bật CORS cho các route phía sau"],
+        options: [
+          "Vì body parser đặt sau sẽ parse lại body hai lần",
+          "Vì middleware chạy theo thứ tự đăng ký, route cần req.body đã parse",
+          "Vì Express báo lỗi khởi động nếu route đứng trước",
+          "Vì express.json() còn bật CORS cho các route phía sau"
+        ],
         answer: 1,
         explain: "Route đăng ký trước body parser sẽ nhận req.body là undefined."
       }
@@ -818,19 +1049,34 @@ export class TimingInterceptor implements NestInterceptor {
     quiz: [
       {
         q: "Trong NestJS, thành phần nào chạy trước: Guard hay Pipe?",
-        options: ["Pipe", "Guard", "Chạy song song", "Tuỳ thứ tự khai báo"],
+        options: [
+          "Pipe",
+          "Guard",
+          "Chạy song song",
+          "Tuỳ thứ tự khai báo"
+        ],
         answer: 1,
         explain: "Guard chạy trước Interceptor và Pipe, để request không được phép bị chặn sớm trước khi tốn công validate."
       },
       {
         q: "Scope mặc định của provider là gì?",
-        options: ["REQUEST", "TRANSIENT", "Singleton (DEFAULT)", "Mỗi module một instance"],
+        options: [
+          "REQUEST",
+          "TRANSIENT",
+          "Singleton (DEFAULT)",
+          "Mỗi module một instance"
+        ],
         answer: 2,
         explain: "Mặc định một instance dùng chung toàn ứng dụng."
       },
       {
         q: "Bạn cần đo thời gian xử lý mọi request và log lại. Nên dùng gì?",
-        options: ["Guard", "Pipe", "Interceptor", "Exception Filter"],
+        options: [
+          "Guard",
+          "Pipe",
+          "Interceptor",
+          "Exception Filter"
+        ],
         answer: 2,
         explain: "Interceptor bọc quanh handler nên thấy được cả lúc bắt đầu và lúc kết thúc."
       }
@@ -890,6 +1136,9 @@ export class TasksService {
       },
       {
         h: "Đăng ký implementation trong module",
+        p: [
+          "Trong test, bạn chỉ cần `{ provide: TASK_REPOSITORY, useValue: fakeRepo }`."
+        ],
         code: {
           lang: "typescript",
           file: "src/tasks/tasks.module.ts",
@@ -906,10 +1155,7 @@ import { PrismaTaskRepository } from './prisma-task.repository';
   ],
 })
 export class TasksModule {}`
-        },
-        p: [
-          "Trong test, bạn chỉ cần `{ provide: TASK_REPOSITORY, useValue: fakeRepo }`."
-        ]
+        }
       },
       {
         h: "Đừng làm quá",
@@ -933,19 +1179,34 @@ export class TasksModule {}`
     quiz: [
       {
         q: "Quy tắc \"một project tối đa 5 task ưu tiên cao\" nên đặt ở lớp nào?",
-        options: ["Controller", "Service", "Repository", "Middleware"],
+        options: [
+          "Controller",
+          "Service",
+          "Repository",
+          "Middleware"
+        ],
         answer: 1,
         explain: "Đây là quy tắc nghiệp vụ, thuộc lớp service. Controller chỉ lo HTTP, repository chỉ lo đọc/ghi."
       },
       {
         q: "Lợi ích chính của việc service phụ thuộc interface repository thay vì Prisma trực tiếp?",
-        options: ["Query chạy nhanh hơn vì bỏ qua lớp ORM", "Dễ thay implementation và test bằng repository giả", "Bundle nhỏ hơn vì Prisma không được import", "NestJS bắt buộc mọi provider phải có interface"],
+        options: [
+          "Query chạy nhanh hơn vì bỏ qua lớp ORM",
+          "Dễ thay implementation và test bằng repository giả",
+          "Bundle nhỏ hơn vì Prisma không được import",
+          "NestJS bắt buộc mọi provider phải có interface"
+        ],
         answer: 1,
         explain: "Dependency inversion cho phép inject bản giả khi test và đổi công nghệ lưu trữ mà không sửa nghiệp vụ."
       },
       {
         q: "Service nên báo lỗi \"vượt giới hạn task\" thế nào?",
-        options: ["Ném ConflictException của NestJS", "Gọi res.status(409) ngay trong service", "Ném domain error riêng để lớp HTTP ánh xạ", "Ghi console.error rồi trả về null"],
+        options: [
+          "Ném ConflictException của NestJS",
+          "Gọi res.status(409) ngay trong service",
+          "Ném domain error riêng để lớp HTTP ánh xạ",
+          "Ghi console.error rồi trả về null"
+        ],
         answer: 2,
         explain: "Domain error giữ service độc lập với HTTP. Exception filter sẽ ánh xạ nó sang 409 hoặc 422."
       }
@@ -965,6 +1226,9 @@ export class TasksModule {}`
       },
       {
         h: "class-validator với ValidationPipe",
+        p: [
+          "Request sai định dạng sẽ bị trả 400 kèm danh sách lỗi trước khi vào controller."
+        ],
         code: {
           lang: "typescript",
           file: "src/tasks/dto/create-task.dto.ts",
@@ -992,10 +1256,7 @@ export class CreateTaskDto {
 //   forbidNonWhitelisted: true,  // hoặc trả 400 nếu có field lạ
 //   transform: true,             // chuyển plain object thành instance DTO, ép kiểu params
 // }));`
-        },
-        p: [
-          "Request sai định dạng sẽ bị trả 400 kèm danh sách lỗi trước khi vào controller."
-        ]
+        }
       },
       {
         h: "Mass-assignment và whitelist",
@@ -1049,19 +1310,34 @@ export const createTaskSchema = z.object({
     quiz: [
       {
         q: "Vì sao khai báo kiểu `@Body() dto: CreateTaskDto` là chưa đủ để an toàn?",
-        options: ["Vì Nest chỉ đọc kiểu DTO khi bật strict mode", "Vì kiểu TypeScript bị xoá khi biên dịch, không kiểm tra lúc chạy", "Vì DTO phải được đánh dấu @Injectable mới được kiểm tra", "Vì @Body() chỉ kiểm tra kiểu với field bắt buộc"],
+        options: [
+          "Vì Nest chỉ đọc kiểu DTO khi bật strict mode",
+          "Vì kiểu TypeScript bị xoá khi biên dịch, không kiểm tra lúc chạy",
+          "Vì DTO phải được đánh dấu @Injectable mới được kiểm tra",
+          "Vì @Body() chỉ kiểm tra kiểu với field bắt buộc"
+        ],
         answer: 1,
         explain: "Kiểu chỉ tồn tại lúc compile. Cần ValidationPipe hoặc Zod để kiểm tra dữ liệu thực tế."
       },
       {
         q: "`whitelist: true` trong ValidationPipe có tác dụng gì?",
-        options: ["Chỉ cho các IP trong danh sách được gọi API", "Loại bỏ field không có decorator trong DTO", "Chỉ validate các field nằm trong danh sách", "Trả 400 cho mọi request có field lạ"],
+        options: [
+          "Chỉ cho các IP trong danh sách được gọi API",
+          "Loại bỏ field không có decorator trong DTO",
+          "Chỉ validate các field nằm trong danh sách",
+          "Trả 400 cho mọi request có field lạ"
+        ],
         answer: 1,
         explain: "Field không có decorator validation bị loại khỏi object, giúp chặn mass-assignment."
       },
       {
         q: "Mass-assignment là gì?",
-        options: ["Client gửi quá nhiều request trong thời gian ngắn", "Client ghi được field cấm vì server đưa nguyên body vào ORM", "Server tạo hàng loạt bản ghi trong một transaction", "Một user được gán nhiều role cùng lúc"],
+        options: [
+          "Client gửi quá nhiều request trong thời gian ngắn",
+          "Client ghi được field cấm vì server đưa nguyên body vào ORM",
+          "Server tạo hàng loạt bản ghi trong một transaction",
+          "Một user được gán nhiều role cùng lúc"
+        ],
         answer: 1,
         explain: "Ví dụ gửi thêm role: admin trong body khi server dùng body làm data cập nhật trực tiếp."
       }
@@ -1099,6 +1375,9 @@ export const createTaskSchema = z.object({
       },
       {
         h: "Exception Filter ánh xạ domain error",
+        p: [
+          "`type: \"about:blank\"` là giá trị RFC cho phép khi lỗi không cần thêm ngữ nghĩa ngoài status. Với lỗi domain quan trọng, hãy dùng URI riêng để client xử lý theo `type` thay vì so sánh chuỗi `title`."
+        ],
         code: {
           lang: "typescript",
           file: "src/common/problem-details.filter.ts",
@@ -1134,20 +1413,17 @@ export class ProblemDetailsFilter implements ExceptionFilter {
   }
 }
 // main.ts: app.useGlobalFilters(new ProblemDetailsFilter());`
-        },
-        p: [
-          "`type: \"about:blank\"` là giá trị RFC cho phép khi lỗi không cần thêm ngữ nghĩa ngoài status. Với lỗi domain quan trọng, hãy dùng URI riêng để client xử lý theo `type` thay vì so sánh chuỗi `title`."
-        ]
+        }
       },
       {
         h: "Phân loại lỗi",
+        p: [
+          "Không để lỗi \"lọt\" ra ngoài filter: bắt cả `unhandledRejection` ở mức process để log, nhưng đừng coi đó là cơ chế xử lý lỗi chính."
+        ],
         list: [
           "Lỗi người dùng (4xx): input sai, không có quyền, không tìm thấy. Trả detail rõ ràng, log mức warn hoặc info.",
           "Lỗi hệ thống (5xx): bug, DB mất kết nối. Trả thông báo chung, log mức error kèm stack và request-id để tra cứu.",
           "Luôn trả kèm request-id/trace-id để người dùng báo lỗi và bạn tìm log tương ứng."
-        ],
-        p: [
-          "Không để lỗi \"lọt\" ra ngoài filter: bắt cả `unhandledRejection` ở mức process để log, nhưng đừng coi đó là cơ chế xử lý lỗi chính."
         ]
       }
     ],
@@ -1166,19 +1442,34 @@ export class ProblemDetailsFilter implements ExceptionFilter {
     quiz: [
       {
         q: "RFC nào hiện là chuẩn cho Problem Details for HTTP APIs?",
-        options: ["RFC 7231", "RFC 7807", "RFC 9457", "RFC 6749"],
+        options: [
+          "RFC 7231",
+          "RFC 7807",
+          "RFC 9457",
+          "RFC 6749"
+        ],
         answer: 2,
         explain: "RFC 9457 thay thế RFC 7807. RFC 7231 là HTTP semantics cũ, RFC 6749 là OAuth 2.0."
       },
       {
         q: "Với lỗi 500 không lường trước, response cho client nên chứa gì?",
-        options: ["Stack trace đầy đủ để client gửi lại khi báo lỗi", "Thông báo chung kèm request-id; chi tiết chỉ nằm trong log", "Nguyên err.message của thư viện database", "Body rỗng với status 200 để client không hiển thị lỗi"],
+        options: [
+          "Stack trace đầy đủ để client gửi lại khi báo lỗi",
+          "Thông báo chung kèm request-id; chi tiết chỉ nằm trong log",
+          "Nguyên err.message của thư viện database",
+          "Body rỗng với status 200 để client không hiển thị lỗi"
+        ],
         answer: 1,
         explain: "Chi tiết nội bộ chỉ nên nằm trong log. Client cần biết có lỗi và id để báo cáo."
       },
       {
         q: "Field nào trong Problem Details dùng để client phân biệt loại lỗi một cách ổn định?",
-        options: ["title", "detail", "type", "instance"],
+        options: [
+          "title",
+          "detail",
+          "type",
+          "instance"
+        ],
         answer: 2,
         explain: "type là URI định danh loại lỗi. detail thay đổi theo từng lần, title chỉ để con người đọc."
       }
@@ -1233,14 +1524,14 @@ export class AppModule {}
       },
       {
         h: "Log level và cách viết log",
+        p: [
+          "Đưa dữ liệu vào field, không nối chuỗi: `logger.info({ orderId, amount }, 'order created')`. Thông điệp giữ cố định để dễ đếm và cảnh báo, còn dữ liệu biến đổi nằm ở field."
+        ],
         list: [
           "`error`: lỗi cần người xử lý (DB mất kết nối, job fail hết số lần retry).",
           "`warn`: bất thường nhưng hệ thống vẫn chạy (retry, gần chạm giới hạn).",
           "`info`: sự kiện nghiệp vụ quan trọng (order created, user signed up).",
           "`debug`: chi tiết cho dev, tắt ở production mặc định."
-        ],
-        p: [
-          "Đưa dữ liệu vào field, không nối chuỗi: `logger.info({ orderId, amount }, 'order created')`. Thông điệp giữ cố định để dễ đếm và cảnh báo, còn dữ liệu biến đổi nằm ở field."
         ]
       },
       {
@@ -1265,19 +1556,34 @@ export class AppModule {}
     quiz: [
       {
         q: "Ưu điểm chính của structured logging là gì?",
-        options: ["Log dễ đọc bằng mắt hơn khi xem terminal", "Lọc và tổng hợp log theo field trên hệ thống log", "Log chiếm ít dung lượng đĩa hơn log chữ", "Không còn cần đặt log level cho từng dòng"],
+        options: [
+          "Log dễ đọc bằng mắt hơn khi xem terminal",
+          "Lọc và tổng hợp log theo field trên hệ thống log",
+          "Log chiếm ít dung lượng đĩa hơn log chữ",
+          "Không còn cần đặt log level cho từng dòng"
+        ],
         answer: 1,
         explain: "Mỗi dòng là JSON có field nên truy vấn được như dữ liệu."
       },
       {
         q: "Request-id nên được xử lý thế nào khi API đẩy job vào BullMQ?",
-        options: ["Bỏ đi, vì job chạy sau khi request đã kết thúc", "Đưa vào dữ liệu job để worker gắn vào log của nó", "Để worker tự sinh id mới cho mỗi lần xử lý job", "Chỉ lưu vào database cùng bản ghi nghiệp vụ"],
+        options: [
+          "Bỏ đi, vì job chạy sau khi request đã kết thúc",
+          "Đưa vào dữ liệu job để worker gắn vào log của nó",
+          "Để worker tự sinh id mới cho mỗi lần xử lý job",
+          "Chỉ lưu vào database cùng bản ghi nghiệp vụ"
+        ],
         answer: 1,
         explain: "Truyền id theo job giúp nối log từ request tới lúc worker xử lý."
       },
       {
         q: "Cách viết log nào tốt nhất?",
-        options: ["logger.info('user ' + id + ' login')", "logger.info({ userId: id }, 'user login')", "console.log(user)", "logger.error('ok')"],
+        options: [
+          "logger.info('user ' + id + ' login')",
+          "logger.info({ userId: id }, 'user login')",
+          "console.log(user)",
+          "logger.error('ok')"
+        ],
         answer: 1,
         explain: "Dữ liệu ở field để lọc, message cố định để gom nhóm. console.log(user) có thể lộ dữ liệu nhạy cảm."
       }
@@ -1354,19 +1660,34 @@ await app.listen(Number(process.env.PORT ?? 3000), '0.0.0.0');
     quiz: [
       {
         q: "Theo 12-Factor, ứng dụng nên xử lý log thế nào?",
-        options: ["Ghi file log xoay vòng trong container", "Ghi ra stdout, để nền tảng thu thập", "Gửi thẳng tới hệ thống log qua SDK", "Lưu vào một bảng trong database chính"],
+        options: [
+          "Ghi file log xoay vòng trong container",
+          "Ghi ra stdout, để nền tảng thu thập",
+          "Gửi thẳng tới hệ thống log qua SDK",
+          "Lưu vào một bảng trong database chính"
+        ],
         answer: 1,
         explain: "Ứng dụng coi log là luồng sự kiện ra stdout; Docker/Kubernetes và agent log lo thu thập."
       },
       {
         q: "Vì sao session không nên lưu trong RAM của process khi scale nhiều replica?",
-        options: ["Vì RAM của container đắt hơn RAM của Redis", "Vì request sau có thể tới replica không có session đó", "Vì Map trong Node không an toàn khi có nhiều request", "Vì TLS yêu cầu session lưu ngoài process"],
+        options: [
+          "Vì RAM của container đắt hơn RAM của Redis",
+          "Vì request sau có thể tới replica không có session đó",
+          "Vì Map trong Node không an toàn khi có nhiều request",
+          "Vì TLS yêu cầu session lưu ngoài process"
+        ],
         answer: 1,
         explain: "Process phải stateless; state dùng chung đặt ở backing service như Redis."
       },
       {
         q: "Nguyên tắc \"Backing services\" nghĩa là gì?",
-        options: ["Luôn tự host database cùng máy với ứng dụng", "DB, cache, queue gắn vào qua cấu hình, đổi được mà không sửa code", "Chỉ được dùng dịch vụ managed của nhà cung cấp cloud", "Mỗi service phải chạy database riêng trong cùng container"],
+        options: [
+          "Luôn tự host database cùng máy với ứng dụng",
+          "DB, cache, queue gắn vào qua cấu hình, đổi được mà không sửa code",
+          "Chỉ được dùng dịch vụ managed của nhà cung cấp cloud",
+          "Mỗi service phải chạy database riêng trong cùng container"
+        ],
         answer: 1,
         explain: "Đổi từ Postgres local sang RDS chỉ cần đổi DATABASE_URL."
       }
@@ -1386,15 +1707,15 @@ await app.listen(Number(process.env.PORT ?? 3000), '0.0.0.0');
       },
       {
         h: "Dùng đúng method",
+        p: [
+          "Hành động không khớp CRUD, như \"lưu trữ project\" hay \"gửi lại email xác nhận\", có hai cách: biểu diễn như thay đổi trạng thái (`PATCH /projects/{id}` với `{ \"status\": \"archived\" }`), hoặc tạo sub-resource hành động `POST /projects/{id}/archive`. Cả hai đều chấp nhận được; quan trọng là thống nhất. Tránh kiểu RPC như `POST /archiveProject`."
+        ],
         list: [
           "`GET /projects`: lấy danh sách; `GET /projects/{id}`: lấy một. An toàn (không thay đổi dữ liệu), cache được.",
           "`POST /projects`: tạo mới, server sinh id, trả 201 và header `Location`.",
           "`PUT /projects/{id}`: thay thế toàn bộ resource. Idempotent.",
           "`PATCH /projects/{id}`: cập nhật một phần.",
           "`DELETE /projects/{id}`: xoá. Idempotent."
-        ],
-        p: [
-          "Hành động không khớp CRUD, như \"lưu trữ project\" hay \"gửi lại email xác nhận\", có hai cách: biểu diễn như thay đổi trạng thái (`PATCH /projects/{id}` với `{ \"status\": \"archived\" }`), hoặc tạo sub-resource hành động `POST /projects/{id}/archive`. Cả hai đều chấp nhận được; quan trọng là thống nhất. Tránh kiểu RPC như `POST /archiveProject`."
         ]
       },
       {
@@ -1453,19 +1774,34 @@ export class TasksController {
     quiz: [
       {
         q: "Endpoint nào theo đúng quy ước REST để tạo task trong một project?",
-        options: ["POST /createTask", "GET /projects/1/tasks/create", "POST /projects/1/tasks", "PUT /projects/1/task"],
+        options: [
+          "POST /createTask",
+          "GET /projects/1/tasks/create",
+          "POST /projects/1/tasks",
+          "PUT /projects/1/task"
+        ],
         answer: 2,
         explain: "POST lên collection con để tạo mới. Các lựa chọn khác dùng động từ trong URL hoặc sai method."
       },
       {
         q: "Method nào dùng để cập nhật một phần resource?",
-        options: ["PUT", "PATCH", "POST", "GET"],
+        options: [
+          "PUT",
+          "PATCH",
+          "POST",
+          "GET"
+        ],
         answer: 1,
         explain: "PATCH cập nhật một phần; PUT thay thế toàn bộ."
       },
       {
         q: "URL `/orgs/1/projects/2/tasks/3/comments/4` có vấn đề gì?",
-        options: ["Không có vấn đề, URL càng chi tiết càng rõ nghĩa", "Lồng quá sâu, nên truy cập qua /tasks/3/comments", "Sai quy ước, tên resource phải dùng số ít", "Thiếu tiền tố version nên không hợp lệ"],
+        options: [
+          "Không có vấn đề, URL càng chi tiết càng rõ nghĩa",
+          "Lồng quá sâu, nên truy cập qua /tasks/3/comments",
+          "Sai quy ước, tên resource phải dùng số ít",
+          "Thiếu tiền tố version nên không hợp lệ"
+        ],
         answer: 1,
         explain: "Quá nhiều cấp làm URL dài, client phải biết mọi id cha. Giới hạn khoảng 2 cấp."
       }
@@ -1502,8 +1838,7 @@ export class TasksController {
       {
         h: "Phân biệt 401 và 403",
         p: [
-          "401 nghĩa là \"tôi không biết bạn là ai\": thiếu token, token sai chữ ký, token hết hạn. Client nên đăng nhập lại hoặc refresh token. Theo chuẩn HTTP, response 401 kèm header `WWW-Authenticate`. 403 nghĩa là \"tôi biết bạn là ai, nhưng bạn không được làm việc này\": user thường gọi API của admin. Đăng nhập lại không giúp gì.",
-          "Khi không muốn tiết lộ resource có tồn tại hay không (ví dụ project của công ty khác), nhiều API trả 404 thay cho 403."
+          "Thực tế, kiểm tra 401 nên nằm trong Guard xác thực; ví dụ gộp vào handler chỉ để minh hoạ."
         ],
         code: {
           lang: "typescript",
@@ -1531,10 +1866,7 @@ declare class ProjectsService {
   findById(id: string): Promise<{ ownerId: string } | null>;
   remove(id: string): Promise<void>;
 }`
-        },
-        p: [
-          "Thực tế, kiểm tra 401 nên nằm trong Guard xác thực; ví dụ gộp vào handler chỉ để minh hoạ."
-        ]
+        }
       },
       {
         h: "5xx: 500, 502, 503",
@@ -1558,19 +1890,34 @@ declare class ProjectsService {
     quiz: [
       {
         q: "User đã đăng nhập gọi API xoá project của người khác và không có quyền. Mã phù hợp?",
-        options: ["401 Unauthorized", "403 Forbidden", "400 Bad Request", "409 Conflict"],
+        options: [
+          "401 Unauthorized",
+          "403 Forbidden",
+          "400 Bad Request",
+          "409 Conflict"
+        ],
         answer: 1,
         explain: "User đã xác thực nhưng thiếu quyền là 403 (một số API trả 404 để ẩn việc resource tồn tại). 401 chỉ dành cho chưa xác thực hoặc token không hợp lệ."
       },
       {
         q: "Đăng ký với email đã tồn tại, mã nào hợp lý nhất?",
-        options: ["200 OK", "404 Not Found", "409 Conflict", "503 Service Unavailable"],
+        options: [
+          "200 OK",
+          "404 Not Found",
+          "409 Conflict",
+          "503 Service Unavailable"
+        ],
         answer: 2,
         explain: "Request hợp lệ nhưng xung đột với trạng thái hiện có: 409 Conflict."
       },
       {
         q: "`GET /projects?status=archived` không có kết quả nào. Nên trả gì?",
-        options: ["404 Not Found", "204 No Content", "200 OK với mảng rỗng", "400 Bad Request"],
+        options: [
+          "404 Not Found",
+          "204 No Content",
+          "200 OK với mảng rỗng",
+          "400 Bad Request"
+        ],
         answer: 2,
         explain: "Collection tồn tại, chỉ là rỗng. 200 kèm [] giữ cấu trúc response nhất quán cho client."
       }
@@ -1625,6 +1972,9 @@ LIMIT 21;`
       },
       {
         h: "Định dạng response và đánh đổi",
+        p: [
+          "Cursor thường được mã hoá base64 để client coi nó là chuỗi mờ (opaque), không tự ghép. Đánh đổi: cursor không cho nhảy tới trang 57 và khó hiển thị tổng số trang. Dùng offset cho bảng quản trị nhỏ cần số trang; dùng cursor cho feed, danh sách lớn, infinite scroll và API công khai."
+        ],
         code: {
           lang: "json",
           file: "GET /v1/projects/7f3a/tasks?limit=20",
@@ -1635,10 +1985,7 @@ LIMIT 21;`
     "hasMore": true
   }
 }`
-        },
-        p: [
-          "Cursor thường được mã hoá base64 để client coi nó là chuỗi mờ (opaque), không tự ghép. Đánh đổi: cursor không cho nhảy tới trang 57 và khó hiển thị tổng số trang. Dùng offset cho bảng quản trị nhỏ cần số trang; dùng cursor cho feed, danh sách lớn, infinite scroll và API công khai."
-        ]
+        }
       }
     ],
     summary: [
@@ -1656,19 +2003,34 @@ LIMIT 21;`
     quiz: [
       {
         q: "Vì sao `OFFSET 500000` chậm trên PostgreSQL?",
-        options: ["Vì câu query thiếu mệnh đề LIMIT đi kèm", "Vì database vẫn phải duyệt qua 500000 dòng bị bỏ", "Vì PostgreSQL chặn offset lớn hơn 100000", "Vì OFFSET luôn buộc sắp xếp lại cả bảng"],
+        options: [
+          "Vì câu query thiếu mệnh đề LIMIT đi kèm",
+          "Vì database vẫn phải duyệt qua 500000 dòng bị bỏ",
+          "Vì PostgreSQL chặn offset lớn hơn 100000",
+          "Vì OFFSET luôn buộc sắp xếp lại cả bảng"
+        ],
         answer: 1,
         explain: "Offset phải đếm qua các dòng bị bỏ. Keyset pagination dùng điều kiện WHERE để nhảy thẳng tới vị trí."
       },
       {
         q: "Vì sao cursor thường kết hợp `created_at` với `id`?",
-        options: ["Để cursor khó đoán, tránh client tự ghép", "Để thứ tự là duy nhất khi created_at bị trùng", "Vì PostgreSQL chỉ tạo index được trên cột id", "Để query dùng được OFFSET song song với cursor"],
+        options: [
+          "Để cursor khó đoán, tránh client tự ghép",
+          "Để thứ tự là duy nhất khi created_at bị trùng",
+          "Vì PostgreSQL chỉ tạo index được trên cột id",
+          "Để query dùng được OFFSET song song với cursor"
+        ],
         answer: 1,
         explain: "Cột sắp xếp phải phân biệt tuyệt đối từng dòng; id phá hoà khi timestamp trùng."
       },
       {
         q: "Trường hợp nào offset pagination vẫn phù hợp?",
-        options: ["Feed mạng xã hội có hàng triệu bài viết", "Bảng quản trị nhỏ cần nhảy tới trang bất kỳ", "API công khai trả danh sách rất lớn", "Danh sách infinite scroll trên app mobile"],
+        options: [
+          "Feed mạng xã hội có hàng triệu bài viết",
+          "Bảng quản trị nhỏ cần nhảy tới trang bất kỳ",
+          "API công khai trả danh sách rất lớn",
+          "Danh sách infinite scroll trên app mobile"
+        ],
         answer: 1,
         explain: "Với dữ liệu nhỏ, nhược điểm của offset không đáng kể, còn tính năng nhảy trang hữu ích."
       }
@@ -1688,13 +2050,13 @@ LIMIT 21;`
       },
       {
         h: "Cách đánh version",
+        p: [
+          "Chỉ tăng major version khi thật sự có breaking change không tránh được. Phần lớn thay đổi nên được thiết kế theo cách thêm vào, để v1 sống được lâu."
+        ],
         list: [
           "URL: `/v1/projects`, `/v2/projects`. Rõ ràng, dễ test bằng trình duyệt, dễ định tuyến và cache. Phổ biến nhất.",
           "Header: `Accept: application/vnd.myapp.v2+json` hoặc header tuỳ chỉnh. URL sạch hơn nhưng khó debug hơn.",
           "Query: `?version=2`. Ít dùng cho API chính thức."
-        ],
-        p: [
-          "Chỉ tăng major version khi thật sự có breaking change không tránh được. Phần lớn thay đổi nên được thiết kế theo cách thêm vào, để v1 sống được lâu."
         ],
         code: {
           lang: "typescript",
@@ -1753,19 +2115,34 @@ Link: <https://docs.example.com/migrate-v2>; rel="deprecation"`
     quiz: [
       {
         q: "Thay đổi nào là tương thích ngược?",
-        options: ["Đổi tên field name thành title", "Thêm một field mới vào response", "Đổi price từ number sang string", "Thêm một tham số query bắt buộc"],
+        options: [
+          "Đổi tên field name thành title",
+          "Thêm một field mới vào response",
+          "Đổi price từ number sang string",
+          "Thêm một tham số query bắt buộc"
+        ],
         answer: 1,
         explain: "Client tuân thủ tolerant reader bỏ qua field mới. Các thay đổi còn lại làm client cũ hỏng."
       },
       {
         q: "Header nào cho biết thời điểm endpoint dự kiến ngừng hoạt động?",
-        options: ["Retry-After", "Sunset", "Cache-Control", "ETag"],
+        options: [
+          "Retry-After",
+          "Sunset",
+          "Cache-Control",
+          "ETag"
+        ],
         answer: 1,
         explain: "Sunset (RFC 8594) báo thời điểm resource sẽ không còn phục vụ."
       },
       {
         q: "Ưu điểm chính của URL versioning so với header versioning?",
-        options: ["URL ngắn và gọn hơn", "Dễ thấy, dễ gọi bằng curl và dễ định tuyến", "Ẩn được version khỏi người dùng", "Không cần cập nhật tài liệu OpenAPI"],
+        options: [
+          "URL ngắn và gọn hơn",
+          "Dễ thấy, dễ gọi bằng curl và dễ định tuyến",
+          "Ẩn được version khỏi người dùng",
+          "Không cần cập nhật tài liệu OpenAPI"
+        ],
         answer: 1,
         explain: "Version nằm ngay trong URL nên dễ thấy, dễ gọi bằng trình duyệt/curl và dễ cấu hình ở gateway."
       }
@@ -1801,7 +2178,7 @@ Link: <https://docs.example.com/migrate-v2>; rel="deprecation"`
       {
         h: "Cài đặt với PostgreSQL",
         p: [
-          "Điểm then chốt là chống race condition khi hai request cùng key đến đồng thời. Dùng ràng buộc unique trong database: chỉ một request insert được key, request kia nhận xung đột. Ghi kết quả thanh toán và cập nhật bản ghi key trong cùng transaction để không có trạng thái nửa vời."
+          "Lưu ý: khi request đầu còn đang chạy trong transaction chưa commit, request thứ hai với cùng key sẽ bị chặn ở lệnh INSERT cho tới khi transaction đầu kết thúc, rồi thấy kết quả đã lưu. Nếu gọi cổng thanh toán bên ngoài mất nhiều giây, nhiều hệ thống tách thành các bước có trạng thái riêng thay vì giữ transaction lâu."
         ],
         code: {
           lang: "typescript",
@@ -1826,10 +2203,7 @@ async createPayment(key: string, dto: CreatePaymentDto) {
     return payment;
   });
 }`
-        },
-        p: [
-          "Lưu ý: khi request đầu còn đang chạy trong transaction chưa commit, request thứ hai với cùng key sẽ bị chặn ở lệnh INSERT cho tới khi transaction đầu kết thúc, rồi thấy kết quả đã lưu. Nếu gọi cổng thanh toán bên ngoài mất nhiều giây, nhiều hệ thống tách thành các bước có trạng thái riêng thay vì giữ transaction lâu."
-        ]
+        }
       },
       {
         h: "Idempotency ở mọi nơi có retry",
@@ -1853,19 +2227,34 @@ async createPayment(key: string, dto: CreatePaymentDto) {
     quiz: [
       {
         q: "Method nào mặc định KHÔNG idempotent?",
-        options: ["GET", "PUT", "DELETE", "POST"],
+        options: [
+          "GET",
+          "PUT",
+          "DELETE",
+          "POST"
+        ],
         answer: 3,
         explain: "Mỗi POST thường tạo resource mới. GET, PUT, DELETE idempotent theo ngữ nghĩa HTTP."
       },
       {
         q: "Client retry `POST /payments` với cùng Idempotency-Key sau khi request đầu đã thành công. Server nên làm gì?",
-        options: ["Tạo thanh toán mới vì đây là request mới", "Trả lại đúng kết quả đã lưu của lần đầu", "Trả 409 vì key đã được dùng", "Huỷ thanh toán cũ rồi xử lý lại từ đầu"],
+        options: [
+          "Tạo thanh toán mới vì đây là request mới",
+          "Trả lại đúng kết quả đã lưu của lần đầu",
+          "Trả 409 vì key đã được dùng",
+          "Huỷ thanh toán cũ rồi xử lý lại từ đầu"
+        ],
         answer: 1,
         explain: "Mục đích của key là cho phép retry an toàn: trả lại kết quả cũ, không trừ tiền lần hai."
       },
       {
         q: "Cơ chế nào chống hai request cùng key chạy đồng thời hiệu quả nhất?",
-        options: ["SELECT kiểm tra key trước, chưa có mới INSERT", "Ràng buộc unique trên cột key trong database", "Chờ setTimeout ngẫu nhiên trước khi xử lý", "Lưu key đang xử lý trong một Set toàn cục của Node"],
+        options: [
+          "SELECT kiểm tra key trước, chưa có mới INSERT",
+          "Ràng buộc unique trên cột key trong database",
+          "Chờ setTimeout ngẫu nhiên trước khi xử lý",
+          "Lưu key đang xử lý trong một Set toàn cục của Node"
+        ],
         answer: 1,
         explain: "Database đảm bảo chỉ một insert thành công. Kiểm tra bằng SELECT có race condition; biến toàn cục không dùng chung giữa instance."
       }
@@ -1936,14 +2325,14 @@ oasdiff breaking openapi.main.yaml openapi.yaml`
       },
       {
         h: "Đưa vào quy trình",
+        p: [
+          "Khi spec là hợp đồng, câu hỏi \"field này có thể null không?\" được trả lời bằng tài liệu chứ không bằng tin nhắn."
+        ],
         list: [
           "Commit file spec vào repo (xuất từ app trong CI nếu dùng code-first) để diff được trong PR.",
           "Lint spec để đảm bảo quy ước đặt tên, mô tả lỗi đầy đủ.",
           "Chạy công cụ so sánh spec (ví dụ oasdiff) để chặn breaking change không chủ ý.",
           "Không public trang /docs ở production nếu API là nội bộ; hoặc bảo vệ bằng xác thực."
-        ],
-        p: [
-          "Khi spec là hợp đồng, câu hỏi \"field này có thể null không?\" được trả lời bằng tài liệu chứ không bằng tin nhắn."
         ]
       }
     ],
@@ -1962,19 +2351,34 @@ oasdiff breaking openapi.main.yaml openapi.yaml`
     quiz: [
       {
         q: "Khác biệt giữa OpenAPI và Swagger hiện nay?",
-        options: ["Là hai chuẩn cạnh tranh do hai tổ chức khác nhau duy trì", "OpenAPI là đặc tả; Swagger là tên bộ công cụ xung quanh", "Swagger là bản mới của OpenAPI, hỗ trợ thêm GraphQL", "OpenAPI dùng YAML, còn Swagger chỉ dùng JSON"],
+        options: [
+          "Là hai chuẩn cạnh tranh do hai tổ chức khác nhau duy trì",
+          "OpenAPI là đặc tả; Swagger là tên bộ công cụ xung quanh",
+          "Swagger là bản mới của OpenAPI, hỗ trợ thêm GraphQL",
+          "OpenAPI dùng YAML, còn Swagger chỉ dùng JSON"
+        ],
         answer: 1,
         explain: "Swagger Specification được đổi tên thành OpenAPI; tên Swagger được giữ cho các công cụ."
       },
       {
         q: "Lợi ích của API-first với đội FE và BE?",
-        options: ["BE không cần viết test vì spec đã mô tả đủ", "Hai bên chốt hợp đồng trước rồi làm song song", "Spec tự validate input nên BE bỏ được DTO", "API chạy nhanh hơn vì được sinh từ spec"],
+        options: [
+          "BE không cần viết test vì spec đã mô tả đủ",
+          "Hai bên chốt hợp đồng trước rồi làm song song",
+          "Spec tự validate input nên BE bỏ được DTO",
+          "API chạy nhanh hơn vì được sinh từ spec"
+        ],
         answer: 1,
         explain: "Hợp đồng rõ ràng từ đầu giảm phụ thuộc chờ đợi và hiểu nhầm."
       },
       {
         q: "Cách phát hiện breaking change API sớm nhất?",
-        options: ["Theo dõi lỗi người dùng báo sau khi release", "So sánh spec OpenAPI với nhánh main trong CI", "Theo dõi tỷ lệ lỗi 4xx trong log production", "Tăng major version ở mỗi lần deploy"],
+        options: [
+          "Theo dõi lỗi người dùng báo sau khi release",
+          "So sánh spec OpenAPI với nhánh main trong CI",
+          "Theo dõi tỷ lệ lỗi 4xx trong log production",
+          "Tăng major version ở mỗi lần deploy"
+        ],
         answer: 1,
         explain: "Diff spec trong CI chặn thay đổi phá vỡ ngay tại PR."
       }
@@ -2048,13 +2452,13 @@ export function createLoaders() {
       },
       {
         h: "Khi nào nên và không nên dùng",
+        p: [
+          "NestJS hỗ trợ GraphQL qua `@nestjs/graphql` với Apollo hoặc Mercurius, theo hướng code-first (sinh schema từ class TypeScript) hoặc schema-first."
+        ],
         list: [
           "Nên: nhiều client (web, mobile) cần dữ liệu khác nhau từ cùng một domain; màn hình tổng hợp nhiều nguồn; muốn schema có kiểu chặt làm hợp đồng; làm lớp BFF gom nhiều service.",
           "Không nên: API đơn giản CRUD cho một frontend; API công khai cần cache HTTP mạnh (GraphQL qua POST khó cache ở CDN); upload file lớn; đội chưa sẵn sàng xử lý độ phức tạp.",
           "Rủi ro cần kiểm soát: query quá sâu hoặc quá tốn kém (giới hạn độ sâu, độ phức tạp), phân quyền theo từng field, giám sát theo tên operation thay vì theo URL."
-        ],
-        p: [
-          "NestJS hỗ trợ GraphQL qua `@nestjs/graphql` với Apollo hoặc Mercurius, theo hướng code-first (sinh schema từ class TypeScript) hoặc schema-first."
         ]
       }
     ],
@@ -2073,19 +2477,34 @@ export function createLoaders() {
     quiz: [
       {
         q: "DataLoader giải quyết N+1 bằng cách nào?",
-        options: ["Nạp sẵn toàn bộ bảng users vào cache khi khởi động", "Gom các lời gọi load() trong cùng tick thành một batch", "Chạy N query con song song trên nhiều worker thread", "Tự viết lại resolver thành một câu JOIN duy nhất"],
+        options: [
+          "Nạp sẵn toàn bộ bảng users vào cache khi khởi động",
+          "Gom các lời gọi load() trong cùng tick thành một batch",
+          "Chạy N query con song song trên nhiều worker thread",
+          "Tự viết lại resolver thành một câu JOIN duy nhất"
+        ],
         answer: 1,
         explain: "DataLoader trì hoãn đến cuối tick để gom id, rồi gọi một query cho tất cả."
       },
       {
         q: "Vì sao DataLoader nên được tạo mới cho mỗi request?",
-        options: ["Vì instance cũ bị khoá sau khi batch đầu tiên chạy", "Vì cache theo id có thể giữ dữ liệu cũ và lộ giữa người dùng", "Vì DataLoader không chạy được khi là singleton", "Vì GraphQL server từ chối context dùng chung"],
+        options: [
+          "Vì instance cũ bị khoá sau khi batch đầu tiên chạy",
+          "Vì cache theo id có thể giữ dữ liệu cũ và lộ giữa người dùng",
+          "Vì DataLoader không chạy được khi là singleton",
+          "Vì GraphQL server từ chối context dùng chung"
+        ],
         answer: 1,
         explain: "Cache của DataLoader dành cho phạm vi một request."
       },
       {
         q: "Trường hợp nào GraphQL ít phù hợp nhất?",
-        options: ["App web và mobile cần dữ liệu khác nhau", "Dashboard tổng hợp dữ liệu từ nhiều nguồn", "API công khai cần cache mạnh ở CDN", "Lớp BFF gom dữ liệu từ nhiều microservice"],
+        options: [
+          "App web và mobile cần dữ liệu khác nhau",
+          "Dashboard tổng hợp dữ liệu từ nhiều nguồn",
+          "API công khai cần cache mạnh ở CDN",
+          "Lớp BFF gom dữ liệu từ nhiều microservice"
+        ],
         answer: 2,
         explain: "GraphQL thường dùng POST một endpoint nên khó tận dụng cache HTTP/CDN như REST GET."
       }
@@ -2134,6 +2553,9 @@ message OrderStatus { string id = 1; string status = 2; }`
       },
       {
         h: "Bốn kiểu gọi và dùng trong NestJS",
+        p: [
+          "Loader protobuf mặc định chuyển tên field `snake_case` thành `camelCase` trong JavaScript, nên `customer_id` xuất hiện là `customerId`."
+        ],
         list: [
           "Unary: một request, một response (giống REST).",
           "Server streaming: một request, luồng response (theo dõi trạng thái đơn).",
@@ -2160,10 +2582,7 @@ export class OrdersGrpcController {
     return { id: data.id, customerId: 'c1', totalCents: 125000, itemIds: ['i1'] };
   }
 }`
-        },
-        p: [
-          "Loader protobuf mặc định chuyển tên field `snake_case` thành `camelCase` trong JavaScript, nên `customer_id` xuất hiện là `customerId`."
-        ]
+        }
       },
       {
         h: "Khi nào chọn gRPC",
@@ -2187,19 +2606,34 @@ export class OrdersGrpcController {
     quiz: [
       {
         q: "gRPC mặc định chạy trên giao thức và định dạng nào?",
-        options: ["HTTP/1.1 và JSON", "HTTP/2 và Protocol Buffers", "WebSocket và XML", "UDP và MessagePack"],
+        options: [
+          "HTTP/1.1 và JSON",
+          "HTTP/2 và Protocol Buffers",
+          "WebSocket và XML",
+          "UDP và MessagePack"
+        ],
         answer: 1,
         explain: "gRPC dùng HTTP/2 (multiplexing, streaming) và Protobuf nhị phân."
       },
       {
         q: "Trong Protobuf, thay đổi nào an toàn với client cũ?",
-        options: ["Đổi field number của một field đang dùng", "Đổi kiểu một field từ string sang int64", "Thêm field mới với field number chưa dùng", "Dùng lại field number của field đã xoá"],
+        options: [
+          "Đổi field number của một field đang dùng",
+          "Đổi kiểu một field từ string sang int64",
+          "Thêm field mới với field number chưa dùng",
+          "Dùng lại field number của field đã xoá"
+        ],
         answer: 2,
         explain: "Client cũ bỏ qua field không biết. Đổi số/kiểu hoặc dùng lại số cũ làm giải mã sai."
       },
       {
         q: "Vì sao gRPC ít dùng cho API công khai gọi từ trình duyệt?",
-        options: ["Vì Protobuf chậm hơn JSON khi parse", "Vì trình duyệt không gọi được gRPC gốc", "Vì gRPC không có schema cho client", "Vì gRPC không hỗ trợ kết nối TLS"],
+        options: [
+          "Vì Protobuf chậm hơn JSON khi parse",
+          "Vì trình duyệt không gọi được gRPC gốc",
+          "Vì gRPC không có schema cho client",
+          "Vì gRPC không hỗ trợ kết nối TLS"
+        ],
         answer: 1,
         explain: "Trình duyệt không cho kiểm soát HTTP/2 framing cần thiết; gRPC-Web là lớp chuyển đổi."
       }
@@ -2283,14 +2717,14 @@ export class RedisIoAdapter extends IoAdapter {
       },
       {
         h: "Những điều cần lưu ý khi vận hành",
+        p: [
+          "WebSocket nên là kênh thông báo; nguồn sự thật vẫn là REST API và database. Client nhận `task.updated` rồi cập nhật UI, và khi kết nối lại thì gọi API để lấy trạng thái mới nhất."
+        ],
         list: [
           "Nếu cho phép fallback long-polling, load balancer cần sticky session, vì các HTTP request của một phiên phải tới cùng instance. Chỉ dùng transport websocket thì không cần.",
           "Xác thực lúc handshake (token trong `auth` của client), và kiểm tra quyền khi join room.",
           "Mỗi kết nối tốn bộ nhớ; đặt giới hạn kích thước message và theo dõi số kết nối.",
           "Khi deploy, kết nối bị ngắt; client phải tự kết nối lại và đồng bộ lại trạng thái."
-        ],
-        p: [
-          "WebSocket nên là kênh thông báo; nguồn sự thật vẫn là REST API và database. Client nhận `task.updated` rồi cập nhật UI, và khi kết nối lại thì gọi API để lấy trạng thái mới nhất."
         ]
       }
     ],
@@ -2309,19 +2743,34 @@ export class RedisIoAdapter extends IoAdapter {
     quiz: [
       {
         q: "Vì sao cần Redis adapter khi chạy Socket.IO trên nhiều instance?",
-        options: ["Để lưu lại mọi tin nhắn đã gửi trong Redis", "Để emit tới được socket kết nối ở instance khác", "Để mã hoá dữ liệu giữa client và server", "Để giữ kết nối khi instance bị restart"],
+        options: [
+          "Để lưu lại mọi tin nhắn đã gửi trong Redis",
+          "Để emit tới được socket kết nối ở instance khác",
+          "Để mã hoá dữ liệu giữa client và server",
+          "Để giữ kết nối khi instance bị restart"
+        ],
         answer: 1,
         explain: "Mỗi instance chỉ biết socket của mình. Redis pub/sub phát sự kiện tới mọi instance."
       },
       {
         q: "Server trả status nào để đồng ý nâng cấp kết nối lên WebSocket?",
-        options: ["200 OK", "101 Switching Protocols", "204 No Content", "426 Upgrade Required"],
+        options: [
+          "200 OK",
+          "101 Switching Protocols",
+          "204 No Content",
+          "426 Upgrade Required"
+        ],
         answer: 1,
         explain: "101 Switching Protocols xác nhận chuyển từ HTTP sang giao thức WebSocket."
       },
       {
         q: "Khi nào load balancer cần sticky session cho Socket.IO?",
-        options: ["Luôn luôn, với mọi transport", "Khi bật transport HTTP long-polling", "Chỉ khi dùng Redis adapter", "Không bao giờ, vì Socket.IO tự xử lý"],
+        options: [
+          "Luôn luôn, với mọi transport",
+          "Khi bật transport HTTP long-polling",
+          "Chỉ khi dùng Redis adapter",
+          "Không bao giờ, vì Socket.IO tự xử lý"
+        ],
         answer: 1,
         explain: "Long-polling gồm nhiều request HTTP của cùng một phiên, phải đến cùng instance giữ phiên đó."
       }
@@ -2355,7 +2804,7 @@ data: {"progress":80}
       {
         h: "SSE trong NestJS",
         p: [
-          "Decorator `@Sse()` nhận một Observable; mỗi giá trị phát ra thành một sự kiện. Nest đặt header phù hợp và dọn subscription khi client ngắt."
+          "Khi chạy nhiều instance, `NotificationBus` nên nhận sự kiện từ Redis pub/sub để instance nào giữ kết nối cũng nhận được."
         ],
         code: {
           lang: "typescript",
@@ -2380,10 +2829,7 @@ export class NotificationsController {
 }
 // Frontend: const es = new EventSource('/notifications/stream', { withCredentials: true });
 // es.addEventListener('task.assigned', (e) => console.log(JSON.parse(e.data)));`
-        },
-        p: [
-          "Khi chạy nhiều instance, `NotificationBus` nên nhận sự kiện từ Redis pub/sub để instance nào giữ kết nối cũng nhận được."
-        ]
+        }
       },
       {
         h: "Long polling",
@@ -2393,14 +2839,14 @@ export class NotificationsController {
       },
       {
         h: "Chọn giữa SSE, WebSocket, long polling",
+        p: [
+          "Proxy như Nginx mặc định buffer response, khiến sự kiện SSE bị giữ lại. Tắt buffering cho endpoint SSE (header `X-Accel-Buffering: no` hoặc `proxy_buffering off`) và gửi heartbeat định kỳ để kết nối không bị cắt vì idle timeout."
+        ],
         list: [
           "SSE: server → client, dạng text, đơn giản, tự reconnect. Phù hợp thông báo, streaming AI, tiến độ job.",
           "WebSocket: hai chiều, tần suất cao, hỗ trợ nhị phân. Phù hợp chat, cộng tác, game.",
           "Long polling: dự phòng khi môi trường chặn kết nối lâu dài.",
           "Với HTTP/1.1, trình duyệt giới hạn khoảng 6 kết nối mỗi domain, nên mở nhiều tab SSE có thể chạm giới hạn; HTTP/2 multiplex nên không gặp vấn đề này."
-        ],
-        p: [
-          "Proxy như Nginx mặc định buffer response, khiến sự kiện SSE bị giữ lại. Tắt buffering cho endpoint SSE (header `X-Accel-Buffering: no` hoặc `proxy_buffering off`) và gửi heartbeat định kỳ để kết nối không bị cắt vì idle timeout."
         ]
       }
     ],
@@ -2419,19 +2865,34 @@ export class NotificationsController {
     quiz: [
       {
         q: "Content-Type của response SSE là gì?",
-        options: ["application/json", "text/event-stream", "application/octet-stream", "multipart/form-data"],
+        options: [
+          "application/json",
+          "text/event-stream",
+          "application/octet-stream",
+          "multipart/form-data"
+        ],
         answer: 1,
         explain: "SSE dùng text/event-stream với các dòng id:, event:, data:."
       },
       {
         q: "Tính năng nào phù hợp nhất với SSE?",
-        options: ["Game nhiều người chơi cập nhật liên tục", "Stream từng token câu trả lời AI xuống", "Chat hai chiều với tần suất rất cao", "Client gửi file nhị phân lớn lên server"],
+        options: [
+          "Game nhiều người chơi cập nhật liên tục",
+          "Stream từng token câu trả lời AI xuống",
+          "Chat hai chiều với tần suất rất cao",
+          "Client gửi file nhị phân lớn lên server"
+        ],
         answer: 1,
         explain: "Đó là luồng một chiều server → client dạng text, đúng thế mạnh của SSE."
       },
       {
         q: "Client SSE mất kết nối rồi kết nối lại. Cơ chế nào giúp server gửi tiếp từ sự kiện còn thiếu?",
-        options: ["Cookie session do trình duyệt gửi", "Header Last-Event-ID do EventSource gửi", "Header Retry-After do server trả về", "Header If-None-Match kèm ETag"],
+        options: [
+          "Cookie session do trình duyệt gửi",
+          "Header Last-Event-ID do EventSource gửi",
+          "Header Retry-After do server trả về",
+          "Header If-None-Match kèm ETag"
+        ],
         answer: 1,
         explain: "EventSource gửi id của sự kiện cuối đã nhận để server tiếp tục từ đó."
       }
@@ -2541,19 +3002,34 @@ declare function generateReportIfMissing(id: string): Promise<void>;`
     quiz: [
       {
         q: "Vì sao job BullMQ cần idempotent?",
-        options: ["Để BullMQ xử lý job nhanh hơn nhờ bỏ qua kiểm tra", "Vì một job có thể bị xử lý hơn một lần khi retry hay crash", "Vì Redis từ chối lưu job không có jobId cố định", "Để job chiếm ít bộ nhớ Redis hơn khi đang chờ"],
+        options: [
+          "Để BullMQ xử lý job nhanh hơn nhờ bỏ qua kiểm tra",
+          "Vì một job có thể bị xử lý hơn một lần khi retry hay crash",
+          "Vì Redis từ chối lưu job không có jobId cố định",
+          "Để job chiếm ít bộ nhớ Redis hơn khi đang chờ"
+        ],
         answer: 1,
         explain: "Hệ thống queue thường chỉ đảm bảo ít nhất một lần; xử lý trùng phải an toàn."
       },
       {
         q: "Exponential backoff giúp gì?",
-        options: ["Tăng số job worker chạy song song khi có lỗi", "Giãn dần khoảng cách giữa các lần retry", "Tự xoá job sau một số lần thất bại", "Ưu tiên job mới hơn job đang retry"],
+        options: [
+          "Tăng số job worker chạy song song khi có lỗi",
+          "Giãn dần khoảng cách giữa các lần retry",
+          "Tự xoá job sau một số lần thất bại",
+          "Ưu tiên job mới hơn job đang retry"
+        ],
         answer: 1,
         explain: "Ví dụ 2s, 4s, 8s... cho dịch vụ phía sau thời gian hồi phục."
       },
       {
         q: "Job gặp lỗi dữ liệu không hợp lệ, retry cũng không thể thành công. Nên làm gì?",
-        options: ["Tăng attempts lên 100 cho chắc", "Ném UnrecoverableError để dừng retry", "Bắt lỗi rồi return như thành công", "Đặt backoff dài hơn để chờ dữ liệu tự đúng"],
+        options: [
+          "Tăng attempts lên 100 cho chắc",
+          "Ném UnrecoverableError để dừng retry",
+          "Bắt lỗi rồi return như thành công",
+          "Đặt backoff dài hơn để chờ dữ liệu tự đúng"
+        ],
         answer: 1,
         explain: "Retry lỗi vĩnh viễn chỉ tốn tài nguyên. Đánh dấu failed ngay để điều tra."
       }
@@ -2606,6 +3082,9 @@ export class CleanupService {
       },
       {
         h: "Distributed lock với Redis",
+        p: [
+          "`SET NX PX` đặt khoá chỉ khi chưa tồn tại, kèm thời hạn để khoá tự hết nếu instance crash. TTL phải dài hơn thời gian chạy dự kiến của job; nếu job có thể chạy lâu hơn TTL, cần gia hạn khoá hoặc chọn cách khác."
+        ],
         code: {
           lang: "typescript",
           file: "src/common/redis-lock.ts",
@@ -2630,13 +3109,13 @@ export async function withLock(redis: RedisClientType, key: string, ttlMs: numbe
 
 // @Cron('0 8 * * 1-5', { timeZone: 'Asia/Ho_Chi_Minh' })
 // digest() { return withLock(this.redis, 'lock:daily-digest', 10 * 60_000, () => this.send()); }`
-        },
-        p: [
-          "`SET NX PX` đặt khoá chỉ khi chưa tồn tại, kèm thời hạn để khoá tự hết nếu instance crash. TTL phải dài hơn thời gian chạy dự kiến của job; nếu job có thể chạy lâu hơn TTL, cần gia hạn khoá hoặc chọn cách khác."
-        ]
+        }
       },
       {
         h: "BullMQ job scheduler",
+        p: [
+          "Cách này tận dụng retry, backoff và giám sát sẵn có của queue. Dù dùng cách nào, job định kỳ vẫn nên idempotent, vì một lần chạy có thể bị lặp khi retry."
+        ],
         code: {
           lang: "typescript",
           file: "src/digest/digest.scheduler.ts",
@@ -2646,10 +3125,7 @@ await digestQueue.upsertJobScheduler(
   { pattern: '0 8 * * 1-5', tz: 'Asia/Ho_Chi_Minh' },
   { name: 'send-digest', data: {} },
 );`
-        },
-        p: [
-          "Cách này tận dụng retry, backoff và giám sát sẵn có của queue. Dù dùng cách nào, job định kỳ vẫn nên idempotent, vì một lần chạy có thể bị lặp khi retry."
-        ]
+        }
       }
     ],
     summary: [
@@ -2667,19 +3143,34 @@ await digestQueue.upsertJobScheduler(
     quiz: [
       {
         q: "API chạy 3 replica, mỗi replica có `@Cron` gửi báo cáo. Điều gì xảy ra?",
-        options: ["Chỉ replica khởi động đầu tiên chạy", "Báo cáo được gửi 3 lần", "NestJS tự bầu một replica để chạy", "Cron tự tắt khi phát hiện trùng"],
+        options: [
+          "Chỉ replica khởi động đầu tiên chạy",
+          "Báo cáo được gửi 3 lần",
+          "NestJS tự bầu một replica để chạy",
+          "Cron tự tắt khi phát hiện trùng"
+        ],
         answer: 1,
         explain: "@nestjs/schedule chạy độc lập trong mỗi process, không có điều phối giữa các instance."
       },
       {
         q: "Vì sao khoá Redis cần giá trị token ngẫu nhiên thay vì chỉ `SET key 1`?",
-        options: ["Để key chiếm ít bộ nhớ hơn trong Redis", "Để khi giải phóng chỉ xoá khoá mình đang giữ", "Vì SET NX chỉ nhận giá trị dạng chuỗi ngẫu nhiên", "Để khoá tự gia hạn khi job chạy lâu"],
+        options: [
+          "Để key chiếm ít bộ nhớ hơn trong Redis",
+          "Để khi giải phóng chỉ xoá khoá mình đang giữ",
+          "Vì SET NX chỉ nhận giá trị dạng chuỗi ngẫu nhiên",
+          "Để khoá tự gia hạn khi job chạy lâu"
+        ],
         answer: 1,
         explain: "Nếu khoá của bạn đã hết hạn và instance khác lấy lại, DEL mù sẽ xoá nhầm khoá của họ."
       },
       {
         q: "Tuỳ chọn `NX` trong lệnh `SET` của Redis nghĩa là gì?",
-        options: ["Đặt key không bao giờ hết hạn", "Chỉ đặt khi key chưa tồn tại", "Chỉ đặt khi key đã tồn tại", "Xoá key ngay sau lần đọc đầu"],
+        options: [
+          "Đặt key không bao giờ hết hạn",
+          "Chỉ đặt khi key chưa tồn tại",
+          "Chỉ đặt khi key đã tồn tại",
+          "Xoá key ngay sau lần đọc đầu"
+        ],
         answer: 1,
         explain: "NX = Not eXists. Kết hợp PX (thời hạn mili giây) tạo khoá có tự hết hạn."
       }
@@ -2758,14 +3249,14 @@ export async function createUploadUrl(userId: string, contentType: string) {
       },
       {
         h: "Đánh đổi và bước sau upload",
+        p: [
+          "File nhỏ như avatar đi qua server là chấp nhận được và dễ kiểm soát. File lớn hoặc lưu lượng cao nên dùng presigned URL."
+        ],
         list: [
           "Presigned PUT không giới hạn được kích thước chắc chắn; nếu cần, dùng presigned POST với điều kiện `content-length-range`, hoặc kiểm tra sau upload.",
           "Sau khi client báo xong, đưa job vào queue để kiểm tra định dạng thật, quét virus, tạo thumbnail.",
           "Bucket để private; tải xuống cũng dùng presigned GET có thời hạn.",
           "Đặt lifecycle rule xoá object upload dở không được xác nhận sau một thời gian."
-        ],
-        p: [
-          "File nhỏ như avatar đi qua server là chấp nhận được và dễ kiểm soát. File lớn hoặc lưu lượng cao nên dùng presigned URL."
         ]
       }
     ],
@@ -2784,19 +3275,34 @@ export async function createUploadUrl(userId: string, contentType: string) {
     quiz: [
       {
         q: "Vì sao không nên chỉ dựa vào Content-Type do client gửi để kiểm tra loại file?",
-        options: ["Vì trình duyệt luôn gửi sai Content-Type", "Vì client có thể tự đặt bất kỳ giá trị nào", "Vì Multer không đọc được header của từng phần", "Vì S3 ghi đè Content-Type khi lưu file"],
+        options: [
+          "Vì trình duyệt luôn gửi sai Content-Type",
+          "Vì client có thể tự đặt bất kỳ giá trị nào",
+          "Vì Multer không đọc được header của từng phần",
+          "Vì S3 ghi đè Content-Type khi lưu file"
+        ],
         answer: 1,
         explain: "Header do client kiểm soát. Kiểm tra magic bytes hoặc xử lý lại file cho kết quả đáng tin hơn."
       },
       {
         q: "Lợi ích chính của presigned URL khi upload file lớn?",
-        options: ["S3 tự nén file trước khi lưu", "Byte file đi thẳng lên S3, không qua API", "Client không cần xác thực với API nữa", "S3 tự quét virus cho mọi file tải lên"],
+        options: [
+          "S3 tự nén file trước khi lưu",
+          "Byte file đi thẳng lên S3, không qua API",
+          "Client không cần xác thực với API nữa",
+          "S3 tự quét virus cho mọi file tải lên"
+        ],
         answer: 1,
         explain: "API chỉ ký URL; băng thông và kết nối dài không đè lên server ứng dụng."
       },
       {
         q: "Lưu file upload với tên gốc `../../app/main.js` gây rủi ro gì?",
-        options: ["Không rủi ro, hệ điều hành tự chuẩn hoá tên", "Ghi đè file nằm ngoài thư mục upload", "Chỉ làm tên file dài và khó đọc", "SQL injection khi lưu tên vào database"],
+        options: [
+          "Không rủi ro, hệ điều hành tự chuẩn hoá tên",
+          "Ghi đè file nằm ngoài thư mục upload",
+          "Chỉ làm tên file dài và khó đọc",
+          "SQL injection khi lưu tên vào database"
+        ],
         answer: 1,
         explain: "Tên chứa ../ có thể thoát khỏi thư mục đích. Hãy sinh tên mới bằng UUID."
       }
@@ -2884,107 +3390,146 @@ export class EmailWorker extends WorkerHost {
     quiz: [
       {
         q: "Vì sao nên gửi email qua queue thay vì trong request?",
-        options: ["Vì queue giúp email hiển thị đúng trên mọi client", "Vì request trả lời nhanh và email được retry khi lỗi", "Vì gửi qua queue không tốn phí nhà cung cấp", "Vì thư viện SMTP chỉ chạy được trong worker"],
+        options: [
+          "Vì queue giúp email hiển thị đúng trên mọi client",
+          "Vì request trả lời nhanh và email được retry khi lỗi",
+          "Vì gửi qua queue không tốn phí nhà cung cấp",
+          "Vì thư viện SMTP chỉ chạy được trong worker"
+        ],
         answer: 1,
         explain: "Tách việc chậm và dễ lỗi ra khỏi request giúp API ổn định và email không bị mất."
       },
       {
         q: "Thời điểm đúng để đẩy job gửi email xác nhận đăng ký?",
-        options: ["Trước khi bắt đầu transaction tạo user", "Ngay sau lệnh INSERT, trong transaction", "Sau khi transaction tạo user đã commit", "Khi user đăng nhập lần đầu tiên"],
+        options: [
+          "Trước khi bắt đầu transaction tạo user",
+          "Ngay sau lệnh INSERT, trong transaction",
+          "Sau khi transaction tạo user đã commit",
+          "Khi user đăng nhập lần đầu tiên"
+        ],
         answer: 2,
         explain: "Gửi trước commit có thể gửi email cho dữ liệu bị rollback. Muốn chắc chắn không mất job khi đẩy queue lỗi sau commit, dùng outbox pattern."
       },
       {
         q: "SPF, DKIM, DMARC dùng để làm gì?",
-        options: ["Mã hoá nội dung email trên đường truyền", "Xác thực email thật sự đến từ domain gửi", "Giới hạn dung lượng file đính kèm", "Tăng tốc kết nối tới máy chủ SMTP"],
+        options: [
+          "Mã hoá nội dung email trên đường truyền",
+          "Xác thực email thật sự đến từ domain gửi",
+          "Giới hạn dung lượng file đính kèm",
+          "Tăng tốc kết nối tới máy chủ SMTP"
+        ],
         answer: 1,
         explain: "Các bản ghi DNS này cho máy chủ nhận kiểm tra email có thực sự đến từ domain của bạn."
       }
     ]
   },
-
   "p03.m2.t8": {
     videos: [
       { id: "CVIBALqn_0E", title: "SOAP (+ Why REST APIs Became Popular)", channel: "Coding with Yalco", lang: "en", minutes: 9, embed: true }
     ],
-    "sections": [
+    sections: [
       {
-        "h": "Vì sao backend vẫn phải biết SOAP",
-        "p": [
+        h: "Vì sao backend vẫn phải biết SOAP",
+        p: [
           "SOAP là giao thức trao đổi thông điệp XML có từ đầu những năm 2000. Dự án mới hiếm khi chọn SOAP, nhưng rất nhiều hệ thống lõi ngân hàng, cổng thanh toán, bảo hiểm, hải quan và dịch vụ công vẫn cung cấp API dạng SOAP. Khi tích hợp với các đối tác này ở Việt Nam, bạn gần như chắc chắn sẽ gặp nó.",
           "Khác REST, SOAP có hợp đồng chặt chẽ mô tả bằng file WSDL: danh sách operation, kiểu dữ liệu đầu vào và đầu ra, địa chỉ endpoint. Mọi thông điệp đều nằm trong một Envelope gồm Header (tuỳ chọn, thường chứa thông tin bảo mật như WS-Security) và Body. Lỗi được trả về dưới dạng phần tử Fault trong Body."
         ],
-        "code": {
-          "lang": "text",
-          "file": "SOAP 1.1 request",
-          "src": "POST /PaymentService HTTP/1.1\nContent-Type: text/xml; charset=utf-8\nSOAPAction: \"http://bank.example.com/GetBalance\"\n\n<soap:Envelope xmlns:soap=\"http://schemas.xmlsoap.org/soap/envelope/\">\n  <soap:Header/>\n  <soap:Body>\n    <GetBalance xmlns=\"http://bank.example.com/\">\n      <AccountNo>0123456789</AccountNo>\n    </GetBalance>\n  </soap:Body>\n</soap:Envelope>"
+        code: {
+          lang: "text",
+          file: "SOAP 1.1 request",
+          src: `POST /PaymentService HTTP/1.1
+Content-Type: text/xml; charset=utf-8
+SOAPAction: "http://bank.example.com/GetBalance"
+
+<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/">
+  <soap:Header/>
+  <soap:Body>
+    <GetBalance xmlns="http://bank.example.com/">
+      <AccountNo>0123456789</AccountNo>
+    </GetBalance>
+  </soap:Body>
+</soap:Envelope>`
         }
       },
       {
-        "h": "Gọi dịch vụ SOAP từ Node.js",
-        "p": [
+        h: "Gọi dịch vụ SOAP từ Node.js",
+        p: [
           "Thư viện `soap` trên npm đọc WSDL và sinh sẵn các hàm tương ứng với từng operation. Hàm `createClientAsync(url)` trả về client; mỗi operation có phiên bản `<TênOperation>Async` trả về Promise, và kết quả là một mảng mà phần tử đầu là dữ liệu đã chuyển từ XML sang object.",
           "SOAP 1.1 dùng Content-Type `text/xml` kèm header `SOAPAction`, còn SOAP 1.2 dùng `application/soap+xml`. Thư viện tự xử lý chi tiết này dựa trên WSDL."
         ],
-        "code": {
-          "lang": "typescript",
-          "file": "src/bank/bank-soap.client.ts",
-          "src": "import * as soap from 'soap';\n\nexport async function getBalance(accountNo: string): Promise<number> {\n  const client = await soap.createClientAsync(process.env.BANK_WSDL_URL!, {\n    wsdl_options: { timeout: 5000 },\n  });\n  try {\n    const [result] = await client.GetBalanceAsync({ AccountNo: accountNo });\n    return Number(result.Balance);\n  } catch (err: any) {\n    // SOAP Fault: đọc mã lỗi của đối tác để map sang lỗi nghiệp vụ của mình\n    const fault = err?.root?.Envelope?.Body?.Fault;\n    throw new Error(`Bank SOAP fault: ${fault?.faultstring ?? err.message}`);\n  }\n}"
+        code: {
+          lang: "typescript",
+          file: "src/bank/bank-soap.client.ts",
+          src: `import * as soap from 'soap';
+
+export async function getBalance(accountNo: string): Promise<number> {
+  const client = await soap.createClientAsync(process.env.BANK_WSDL_URL!, {
+    wsdl_options: { timeout: 5000 },
+  });
+  try {
+    const [result] = await client.GetBalanceAsync({ AccountNo: accountNo });
+    return Number(result.Balance);
+  } catch (err: any) {
+    // SOAP Fault: đọc mã lỗi của đối tác để map sang lỗi nghiệp vụ của mình
+    const fault = err?.root?.Envelope?.Body?.Fault;
+    throw new Error(\`Bank SOAP fault: \${fault?.faultstring ?? err.message}\`);
+  }
+}`
         }
       },
       {
-        "h": "Bọc hệ thống cũ bằng Anti-Corruption Layer",
-        "p": [
+        h: "Bọc hệ thống cũ bằng Anti-Corruption Layer",
+        p: [
           "Đừng để kiểu dữ liệu và tên gọi của hệ thống cũ lan khắp code của bạn. Hãy tạo một lớp adapter duy nhất, gọi là Anti-Corruption Layer, chuyển dữ liệu SOAP thành model trong domain của bạn và chuyển SOAP Fault thành lỗi nghiệp vụ rõ ràng.",
           "Hệ thống của đối tác thường chậm và kém ổn định hơn hệ thống của bạn. Hãy luôn đặt timeout, retry có giới hạn cho thao tác đọc, dùng circuit breaker, ghi log request và response (đã che thông tin nhạy cảm), và cache WSDL thay vì tải lại mỗi request."
         ]
       }
     ],
-    "summary": [
+    summary: [
       "SOAP vẫn phổ biến ở ngân hàng, thanh toán và dịch vụ công",
       "WSDL mô tả hợp đồng; thông điệp là XML Envelope gồm Header và Body",
       "Lỗi trả về dạng SOAP Fault, cần map sang lỗi nghiệp vụ",
       "Bọc hệ thống cũ bằng một Anti-Corruption Layer duy nhất",
       "Luôn đặt timeout, retry có giới hạn và circuit breaker khi gọi đối tác"
     ],
-    "pitfalls": [
+    pitfalls: [
       "Tạo SOAP client mới cho mỗi request, tải lại WSDL nên rất chậm",
       "Để object sinh từ WSDL đi thẳng vào controller và database, khiến code phụ thuộc chặt vào đối tác",
       "Retry thao tác ghi như chuyển tiền mà không có mã giao dịch duy nhất, gây giao dịch trùng"
     ],
-    "quiz": [
+    quiz: [
       {
-        "q": "Trong SOAP, file WSDL dùng để làm gì?",
-        "options": [
+        q: "Trong SOAP, file WSDL dùng để làm gì?",
+        options: [
           "Mô tả các operation, kiểu dữ liệu và endpoint của dịch vụ",
           "Lưu khoá bí mật dùng để ký thông điệp XML",
           "Nén thông điệp XML trước khi gửi qua mạng",
           "Ghi log mọi request gửi tới dịch vụ SOAP"
         ],
-        "answer": 0,
-        "explain": "WSDL là hợp đồng mô tả dịch vụ. Thư viện đọc WSDL để sinh hàm gọi tương ứng với từng operation."
+        answer: 0,
+        explain: "WSDL là hợp đồng mô tả dịch vụ. Thư viện đọc WSDL để sinh hàm gọi tương ứng với từng operation."
       },
       {
-        "q": "Dịch vụ SOAP trả về lỗi nghiệp vụ. Lỗi đó nằm ở đâu?",
-        "options": [
+        q: "Dịch vụ SOAP trả về lỗi nghiệp vụ. Lỗi đó nằm ở đâu?",
+        options: [
           "Trong header HTTP tên X-SOAP-Error",
           "Trong phần tử Fault bên trong Body",
           "Trong phần tử Header của Envelope",
           "Trong query string của URL phản hồi"
         ],
-        "answer": 1,
-        "explain": "SOAP trả lỗi bằng phần tử Fault đặt trong Body của Envelope, chứa mã lỗi và mô tả lỗi."
+        answer: 1,
+        explain: "SOAP trả lỗi bằng phần tử Fault đặt trong Body của Envelope, chứa mã lỗi và mô tả lỗi."
       },
       {
-        "q": "Vì sao nên có một Anti-Corruption Layer khi tích hợp hệ thống cũ?",
-        "options": [
+        q: "Vì sao nên có một Anti-Corruption Layer khi tích hợp hệ thống cũ?",
+        options: [
           "Để tăng tốc độ phân tích XML",
           "Để không cần đặt timeout khi gọi đối tác",
           "Để model và lỗi của hệ thống cũ không lan vào domain của bạn",
           "Để chuyển SOAP thành GraphQL tự động"
         ],
-        "answer": 2,
-        "explain": "Anti-Corruption Layer là lớp adapter chuyển dữ liệu và lỗi của hệ thống cũ sang ngôn ngữ domain của bạn, giữ phần còn lại của code độc lập với đối tác."
+        answer: 2,
+        explain: "Anti-Corruption Layer là lớp adapter chuyển dữ liệu và lỗi của hệ thống cũ sang ngôn ngữ domain của bạn, giữ phần còn lại của code độc lập với đối tác."
       }
     ]
   },
@@ -2998,7 +3543,7 @@ export class EmailWorker extends WorkerHost {
         h: "CPU profile và flame graph",
         p: [
           "Khi API chậm hoặc CPU lên 100%, đừng đoán rồi sửa. Hãy đo. Node có sẵn công cụ chẩn đoán, không cần cài gì thêm. Cờ `--cpu-prof` bật CPU profiler của V8 lúc khởi động và ghi file `.cpuprofile` khi process thoát. Mặc định file nằm ở thư mục hiện tại với tên dạng `CPU.<ngày>.<giờ>.<pid>...cpuprofile`; đổi thư mục bằng `--cpu-prof-dir`.",
-          "Quy trình thực tế: chạy app với cờ này, bắn tải vào endpoint nghi ngờ, rồi cho process thoát bình thường. Mở file trong Chrome DevTools (tab Performance, kéo thả file vào) hoặc speedscope để xem flame graph. Trục ngang là tổng thời gian CPU của hàm, không phải thứ tự thời gian; khối càng rộng càng tốn CPU. Tìm khối rộng nằm trong code của bạn, ví dụ `JSON.stringify` một object khổng lồ, regex phức tạp hay vòng lặp tính toán chặn event loop."
+          "Quy trình thực tế: chạy app với cờ này, bắn tải vào endpoint nghi ngờ, rồi cho process thoát bình thường. Mở file trong Chrome DevTools (tab Performance, kéo thả file vào) hoặc speedscope để xem flame graph. Lưu ý chế độ xem: speedscope mở ra ở chế độ Time Order, trục ngang là dòng thời gian. Bấm Left Heavy (phím 2) để gộp các stack giống nhau, lúc đó khối càng rộng thì hàm càng tốn CPU. Trong Chrome DevTools, bảng Bottom-Up xếp hàm theo self time (thời gian của riêng hàm, không tính hàm nó gọi). Tìm khối rộng nằm trong code của bạn, ví dụ `JSON.stringify` một object khổng lồ, regex phức tạp hay vòng lặp tính toán chặn event loop."
         ],
         code: {
           lang: "bash",
@@ -3007,10 +3552,11 @@ export class EmailWorker extends WorkerHost {
 node --cpu-prof --cpu-prof-dir=./profiles dist/main.js
 
 # Terminal khác: bắn tải 20 giây vào endpoint nghi ngờ
-npx autocannon -c 50 -d 20 http://localhost:3000/reports
+npx autocannon -c 50 -d 20 http://localhost:3000/v1/projects/7f3a1c52-5a7a-4a63-9f7e-0d0f0b7e4c11/tasks
 
 # Dừng app để profile được ghi ra ./profiles/*.cpuprofile
-# Để chắc chắn, app nên bắt SIGINT/SIGTERM rồi gọi process.exit()`
+# Bấm Ctrl+C: app có enableShutdownHooks sẽ đóng êm rồi thoát, file được ghi.
+# Bị kill -9 hay tắt bằng Task Manager thì không có file nào.`
         }
       },
       {
@@ -3018,7 +3564,8 @@ npx autocannon -c 50 -d 20 http://localhost:3000/reports
         p: [
           "Dấu hiệu memory leak: bộ nhớ tăng dần qua nhiều giờ, không giảm sau GC, cuối cùng container bị OOM kill. Heap snapshot chụp lại toàn bộ object trong heap cùng quan hệ ai đang giữ ai.",
           "Chạy app với `--heapsnapshot-signal=SIGUSR2`, sau đó gửi `kill -USR2 <pid>` để Node ghi file `.heapsnapshot` (không dùng SIGUSR1 vì Node dành nó để bật inspector). Chụp ba lần: sau khi khởi động, sau một đợt tải, sau đợt tải thứ hai. Mở trong tab Memory của Chrome DevTools, chọn chế độ Comparison để xem loại object nào tăng mãi, rồi xem mục Retainers để biết cái gì giữ chúng. Thủ phạm hay gặp: `Map` dùng làm cache không giới hạn, listener đăng ký theo từng request mà không gỡ, closure giữ request cũ.",
-          "Nếu leak chỉ lộ ra lúc sắp hết bộ nhớ, dùng `--heapsnapshot-near-heap-limit=1` để Node tự ghi snapshot khi heap gần chạm giới hạn."
+          "Nếu leak chỉ lộ ra lúc sắp hết bộ nhớ, dùng `--heapsnapshot-near-heap-limit=1` để Node tự ghi snapshot khi heap gần chạm giới hạn.",
+          "Windows không có `kill -USR2`. Chạy `node --inspect dist/main.js`, mở `chrome://inspect` trong Chrome, bấm vào process rồi chụp snapshot ở tab Memory. Cách này dùng được trên mọi hệ điều hành."
         ]
       },
       {
@@ -3051,7 +3598,8 @@ setInterval(() => {
       {
         h: "AsyncLocalStorage cho request context",
         p: [
-          "Khi đọc log production, bạn cần biết dòng log nào thuộc request nào. Truyền `requestId` qua mọi hàm thì rất phiền. `AsyncLocalStorage` (module `node:async_hooks`, đã stable) giữ một store đi theo chuỗi thao tác bất đồng bộ: mọi `await`, timer, callback tạo ra bên trong `run()` đều đọc được cùng store bằng `getStore()`. Ngoài `run()` thì `getStore()` trả về `undefined`, ví dụ trong cron job hay lúc khởi động."
+          "Khi đọc log production, bạn cần biết dòng log nào thuộc request nào. Truyền `requestId` qua mọi hàm thì rất phiền. `AsyncLocalStorage` (module `node:async_hooks`, đã stable) giữ một store đi theo chuỗi thao tác bất đồng bộ: mọi `await`, timer, callback tạo ra bên trong `run()` đều đọc được cùng store bằng `getStore()`. Ngoài `run()` thì `getStore()` trả về `undefined`, ví dụ trong cron job hay lúc khởi động.",
+          "Trong Task API, thư viện log ở bài Structured logging sẽ sinh id cho request. Khi đã dùng nó thì bỏ phần `randomUUID` ở đây và đọc lại id đã có, để một request không mang hai id khác nhau."
         ],
         code: {
           lang: "typescript",
@@ -3079,7 +3627,7 @@ export function log(message: string, extra: Record<string, unknown> = {}) {
     ],
     summary: [
       "Đo trước khi tối ưu: --cpu-prof ghi file .cpuprofile, xem bằng flame graph để tìm hàm tốn CPU",
-      "Trong flame graph, khối càng rộng càng tốn CPU; trục ngang không phải dòng thời gian",
+      "Speedscope: chọn Left Heavy thì khối càng rộng càng tốn CPU; chế độ mặc định Time Order vẽ theo dòng thời gian",
       "Heap snapshot chụp nhiều lần rồi so sánh bằng Comparison và Retainers để tìm memory leak",
       "monitorEventLoopDelay đo độ trễ event loop theo nano giây; theo dõi p99 để phát hiện code chặn luồng chính",
       "AsyncLocalStorage mang requestId qua mọi await mà không cần truyền tham số thủ công"
@@ -3087,41 +3635,42 @@ export function log(message: string, extra: Record<string, unknown> = {}) {
     pitfalls: [
       "Chụp heap snapshot trên production mà không tính trước: thao tác đồng bộ, chặn event loop và cần bộ nhớ khoảng gấp đôi heap, có thể làm container bị OOM kill",
       "Để `--cpu-prof` bật thường trực trên production hoặc kill process bằng SIGKILL rồi thắc mắc vì sao không có file profile",
-      "Dùng `enterWith()` thay cho `run()` khiến context rò sang code chạy sau trong cùng luồng; `enterWith` vẫn đang experimental"
+      "Dùng `enterWith()` thay cho `run()` khiến context rò sang code chạy sau trong cùng luồng; `enterWith` vẫn đang experimental",
+      "Nhìn khối rộng ở đáy flame graph (ví dụ `processTicksAndRejections`) rồi kết luận nó chậm: khối đáy rộng vì chứa mọi thứ nó gọi. Tìm hàm có self time lớn."
     ],
     quiz: [
       {
-        q: "Trong flame graph tạo từ file `.cpuprofile`, độ rộng của một khối thể hiện điều gì?",
+        q: "Trong speedscope ở chế độ Left Heavy, `buildReport` rộng 80% nhưng phần của riêng nó chỉ 1%; ngay phía trên là `JSON.stringify` rộng 75%. Nên xử lý gì?",
         options: [
-          "Thứ tự thời điểm hàm được gọi",
-          "Lượng bộ nhớ mà hàm đã cấp phát",
-          "Tổng thời gian CPU dành cho hàm đó",
-          "Số dòng code bên trong hàm đó"
+          "Viết lại vòng lặp bên trong buildReport cho gọn",
+          "Giảm lượng dữ liệu đưa vào JSON.stringify",
+          "Tăng bộ nhớ vì JSON.stringify tốn nhiều heap",
+          "Đo lại, vì hai con số này mâu thuẫn với nhau"
         ],
-        answer: 2,
-        explain: "Flame graph gộp các stack giống nhau, độ rộng tỉ lệ với thời gian CPU. Trục ngang không phải dòng thời gian, và CPU profile không đo bộ nhớ cấp phát."
+        answer: 1,
+        explain: "Độ rộng của `buildReport` gồm cả thời gian của hàm nó gọi. Thứ thật sự tốn CPU là `JSON.stringify`. CPU profile không nói gì về bộ nhớ, và hai con số không mâu thuẫn."
       },
       {
-        q: "Vì sao nên dùng `--heapsnapshot-signal=SIGUSR2` thay vì SIGUSR1?",
+        q: "Bạn chạy `node --heapsnapshot-signal=SIGUSR1 dist/main.js` rồi gửi tín hiệu, nhưng không thấy file nào mà lại thấy \"Debugger listening\". Vì sao?",
         options: [
-          "SIGUSR1 đã được Node dùng để bật inspector",
-          "SIGUSR1 không tồn tại trên hệ điều hành Linux",
-          "SIGUSR2 tạo ra file snapshot nhỏ hơn nhiều",
-          "SIGUSR2 là tín hiệu mặc định Docker gửi đi"
+          "Node dành SIGUSR1 để bật inspector",
+          "File snapshot chỉ ghi khi process thoát",
+          "Linux không có tín hiệu tên SIGUSR1",
+          "Thiếu cờ --inspect nên không ghi được"
         ],
         answer: 0,
-        explain: "Node dành SIGUSR1 để kích hoạt inspector cho debugger. SIGUSR2 còn trống nên dùng cho heap snapshot; kích thước file không phụ thuộc vào tín hiệu."
+        explain: "SIGUSR1 kích hoạt inspector cho debugger. Dùng SIGUSR2. Snapshot được ghi ngay khi nhận tín hiệu, không cần chờ thoát."
       },
       {
-        q: "`requestContext.getStore()` trả về gì khi được gọi trong một cron job chạy ngoài mọi `run()`?",
+        q: "Hàm log dùng `requestContext.getStore().requestId`. Mọi request đều ổn, nhưng cron job lúc 8 giờ làm văng `TypeError`. Vì sao?",
         options: [
-          "Store của request gần nhất vừa xử lý",
-          "Một object rỗng được tạo tự động",
-          "Ném lỗi vì chưa khởi tạo context",
-          "Giá trị `undefined` vì không có context"
+          "Cron job dùng chung store với request ngay trước đó",
+          "Store bị xoá sau mỗi giờ nên cron đọc phải bản cũ",
+          "Cron chạy trong worker thread nên không thấy module",
+          "Cron chạy ngoài run() nên getStore() trả undefined"
         ],
         answer: 3,
-        explain: "Ngoài ngữ cảnh do `run()` hoặc `enterWith()` tạo ra, `getStore()` trả về `undefined`. Vì vậy code log phải xử lý trường hợp không có requestId."
+        explain: "Ngoài phạm vi `run()` thì không có store. Hàm log phải chịu được trường hợp đó: `getStore()?.requestId`. Store không bị chia sẻ sang việc chạy ngoài chuỗi bất đồng bộ của request."
       }
     ]
   }

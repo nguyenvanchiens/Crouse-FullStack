@@ -17,7 +17,8 @@ Object.assign(window.LESSON_CONTENT, {
       {
         h: "Các loại JOIN",
         p: [
-          "JOIN ghép dòng của hai bảng theo điều kiện. Chọn sai loại JOIN là nguồn gốc của báo cáo thiếu hoặc thừa dữ liệu."
+          "JOIN ghép dòng của hai bảng theo điều kiện. Chọn sai loại JOIN là nguồn gốc của báo cáo thiếu hoặc thừa dữ liệu.",
+          "Khoảng thời gian luôn viết đủ hai đầu theo kiểu nửa mở: `>= đầu kỳ AND < đầu kỳ sau`. Thiếu cận trên thì sang kỳ sau báo cáo tự cộng thêm đơn mới. Viết `<= '2026-03-31'` thì mất gần trọn ngày 31, vì mốc đó được hiểu là 0 giờ."
         ],
         list: [
           "`INNER JOIN`: chỉ giữ cặp dòng khớp ở cả hai bên. Khách hàng chưa có đơn sẽ biến mất khỏi kết quả.",
@@ -30,19 +31,22 @@ Object.assign(window.LESSON_CONTENT, {
         code: {
           lang: "sql",
           file: "report.sql",
-          src: `-- Doanh thu theo khách hàng trong 2026, chỉ lấy khách chi hơn 5 triệu
+          src: `-- Doanh thu quý 1/2026 theo khách hàng, chỉ lấy khách chi hơn 5 triệu
 SELECT c.id,
        c.full_name,
-       COUNT(o.id)          AS order_count,
-       SUM(o.total_amount)  AS revenue
+       COUNT(o.id)   AS order_count,
+       SUM(o.total)  AS revenue
 FROM customers c
 JOIN orders o ON o.customer_id = c.id
 WHERE o.status = 'paid'
-  AND o.created_at >= '2026-01-01'
+  AND o.created_at >= '2026-01-01 00:00+07'   -- có cận dưới
+  AND o.created_at <  '2026-04-01 00:00+07'   -- và cận trên, không lấy đúng mốc này
 GROUP BY c.id, c.full_name
-HAVING SUM(o.total_amount) > 5000000
+HAVING SUM(o.total) > 5000000
 ORDER BY revenue DESC
 LIMIT 20;
+--  id |   full_name   | order_count |   revenue
+--   1 | Nguyễn Văn An |           2 | 11180000.00
 
 -- Khách hàng chưa từng đặt đơn: LEFT JOIN + lọc NULL
 SELECT c.id, c.email
@@ -67,12 +71,49 @@ WHERE EXISTS (
   SELECT 1 FROM order_items oi WHERE oi.product_id = p.id
 );
 
--- Gộp hai nguồn thông báo thành một luồng hoạt động
-SELECT user_id, 'comment' AS kind, created_at FROM comments
+-- Gộp hai nguồn thành một dòng hoạt động của cửa hàng
+SELECT 'khách mới' AS kind, id, created_at FROM customers
 UNION ALL
-SELECT user_id, 'like'    AS kind, created_at FROM likes
+SELECT 'đơn mới'   AS kind, id, created_at FROM orders
 ORDER BY created_at DESC
 LIMIT 50;`
+        }
+      },
+      {
+        h: "Bộ đồ nghề cho báo cáo: CASE, COALESCE, FILTER, date_trunc, generate_series",
+        p: [
+          "Phần lớn báo cáo thật cần vài công cụ nữa ngoài `SUM` và `GROUP BY`. Học theo ví dụ dưới: bảng theo ngày của tuần 13 đến 19/4/2026, ngày không có đơn vẫn phải hiện."
+        ],
+        list: [
+          "`CASE WHEN điều_kiện THEN a ELSE b END`: rẽ nhánh trong một cột.",
+          "`COALESCE(x, 0)`: lấy giá trị đầu tiên khác NULL. `SUM` trên không dòng nào trả NULL chứ không phải 0.",
+          "`COUNT(*) FILTER (WHERE ...)`: đếm có điều kiện, vài con số khác nhau trong một lượt quét.",
+          "`date_trunc('month', t, 'Asia/Ho_Chi_Minh')`: cắt về đầu tháng theo giờ Việt Nam. Thiếu múi giờ thì cắt theo TimeZone của kết nối, đơn lúc 23:30 đêm giao thừa có thể rơi sang năm khác.",
+          "`generate_series(a, b, bước)`: sinh dãy số hoặc dãy ngày, dùng làm khung để `LEFT JOIN`.",
+          "`DISTINCT ON (customer_id) ... ORDER BY customer_id, created_at DESC`: giữ dòng đầu của mỗi nhóm, chỉ có ở PostgreSQL."
+        ],
+        code: {
+          lang: "sql",
+          file: "report_tools.sql",
+          src: `SELECT d::date AS day,
+       COUNT(o.id)                                         AS orders,
+       COUNT(o.id) FILTER (WHERE o.status = 'pending')     AS pending,
+       COALESCE(SUM(o.total) FILTER (WHERE o.status = 'paid'), 0) AS revenue,
+       CASE WHEN COUNT(o.id) = 0 THEN 'không có đơn' ELSE '' END  AS note
+FROM generate_series(date '2026-04-13', date '2026-04-20', interval '1 day') d
+LEFT JOIN orders o
+  ON (o.created_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date = d::date
+GROUP BY d
+ORDER BY d;
+
+-- Số đơn theo tháng, tính theo giờ Việt Nam
+SELECT date_trunc('month', created_at, 'Asia/Ho_Chi_Minh') AS month, COUNT(*)
+FROM orders GROUP BY month ORDER BY month;
+
+-- Đơn mới nhất của mỗi khách
+SELECT DISTINCT ON (customer_id) customer_id, id, total
+FROM orders
+ORDER BY customer_id, created_at DESC, id DESC;`
         }
       }
     ],
@@ -81,41 +122,44 @@ LIMIT 50;`
       "WHERE lọc dòng trước khi gom nhóm, HAVING lọc nhóm sau khi tổng hợp.",
       "LEFT JOIN + `IS NULL` là mẫu tìm bản ghi \"không có liên kết\".",
       "Ưu tiên `EXISTS`/`NOT EXISTS` thay cho `NOT IN` khi subquery có thể chứa NULL.",
-      "`UNION ALL` nhanh hơn `UNION` vì không khử trùng."
+      "`UNION ALL` nhanh hơn `UNION` vì không khử trùng.",
+      "Khoảng thời gian viết nửa mở: `>= đầu kỳ AND < đầu kỳ sau`.",
+      "`COALESCE`, `FILTER`, `date_trunc` (kèm múi giờ) và `generate_series` là bộ công cụ của báo cáo."
     ],
     pitfalls: [
       "Đặt điều kiện của bảng bên phải vào `WHERE` sau một `LEFT JOIN` (ví dụ `WHERE o.status = 'paid'`) vô tình biến nó thành INNER JOIN. Hãy đưa điều kiện đó vào mệnh đề `ON` nếu muốn giữ các dòng không khớp.",
       "Dùng `NOT IN (SELECT ...)` khi cột có NULL khiến kết quả rỗng. Dùng `NOT EXISTS` thay thế.",
-      "`SELECT *` trong code ứng dụng làm tải thừa cột và dễ vỡ khi schema đổi. Hãy liệt kê cột cần dùng."
+      "`SELECT *` trong code ứng dụng làm tải thừa cột và dễ vỡ khi schema đổi. Hãy liệt kê cột cần dùng.",
+      "Lọc “tháng 3” bằng `created_at BETWEEN '2026-03-01' AND '2026-03-31'`: mất đơn cả ngày 31. Dấu hiệu là doanh thu tháng luôn lệch với kế toán đúng một ngày."
     ],
     quiz: [
       {
-        q: "Muốn lọc các nhóm có tổng doanh thu lớn hơn 10 triệu, bạn đặt điều kiện ở đâu?",
-        options: ["HAVING", "WHERE", "ORDER BY", "ON của JOIN"],
+        q: "Báo cáo “khách chi trên 10 triệu trong quý” cần lọc theo tổng tiền của từng khách. Điều kiện `SUM(o.total) > 10000000` đặt ở đâu?",
+        options: ["HAVING, sau GROUP BY", "WHERE, trước GROUP BY", "ORDER BY, kèm LIMIT", "ON của phép JOIN"],
         answer: 0,
-        explain: "HAVING chạy sau GROUP BY nên dùng được hàm tổng hợp như SUM. WHERE chạy trước khi gom nhóm nên không biết tổng; ORDER BY chỉ sắp xếp; ON chỉ là điều kiện ghép bảng."
+        explain: "HAVING chạy sau khi gom nhóm nên dùng được SUM. Đặt ở WHERE, PostgreSQL báo `aggregate functions are not allowed in WHERE` vì lúc đó chưa có nhóm nào."
       },
       {
-        q: "Truy vấn nào liệt kê đúng khách hàng chưa có đơn hàng nào?",
+        q: "Truy vấn nào liệt kê đúng khách hàng chưa có đơn nào?",
         options: [
           "customers INNER JOIN orders ... WHERE o.id IS NULL",
           "customers LEFT JOIN orders ... WHERE o.id IS NULL",
-          "customers CROSS JOIN orders",
+          "customers LEFT JOIN orders ... WHERE o.status = NULL",
           "customers FULL JOIN orders ... WHERE c.id IS NULL"
         ],
         answer: 1,
-        explain: "LEFT JOIN giữ mọi khách hàng, dòng không có đơn sẽ có o.id là NULL, nên lọc IS NULL ra đúng tập cần tìm. INNER JOIN đã loại khách không có đơn từ đầu; CROSS JOIN ghép mọi cặp; điều kiện c.id IS NULL trong FULL JOIN lại tìm đơn không có khách."
+        explain: "LEFT JOIN giữ mọi khách, khách không có đơn thì `o.id` là NULL. INNER JOIN đã loại họ từ đầu. So sánh `= NULL` không bao giờ đúng, phải dùng `IS NULL`. Điều kiện `c.id IS NULL` lại tìm đơn không có khách."
       },
       {
-        q: "Khác biệt chính giữa UNION và UNION ALL là gì?",
+        q: "Gộp email khách mua hàng với email khách đăng ký nhận tin để gửi một chiến dịch, mỗi người chỉ được nhận một thư. Dùng gì?",
         options: [
-          "UNION ALL loại bỏ dòng trùng, UNION thì không",
-          "UNION chỉ dùng được với hai bảng giống hệt nhau",
-          "UNION loại bỏ dòng trùng nên tốn thêm chi phí, UNION ALL giữ tất cả",
-          "Không có khác biệt, chỉ là cú pháp khác"
+          "UNION ALL, vì nhanh hơn và không mất dòng nào",
+          "INNER JOIN theo email để ghép hai danh sách lại",
+          "UNION, vì nó bỏ các email trùng giữa hai nguồn",
+          "CROSS JOIN rồi thêm DISTINCT ở ngoài cùng"
         ],
         answer: 2,
-        explain: "UNION phải khử trùng (sắp xếp hoặc băm) nên chậm hơn; UNION ALL giữ nguyên mọi dòng. Cả hai chỉ yêu cầu cùng số cột và kiểu tương thích, không cần bảng giống hệt."
+        explain: "UNION khử trùng nên mỗi email còn một dòng. UNION ALL nhanh hơn nhưng giữ dòng trùng, người có ở cả hai danh sách nhận hai thư. INNER JOIN chỉ còn người có ở cả hai nơi."
       }
     ]
   },
@@ -142,9 +186,18 @@ LIMIT 50;`
         code: {
           lang: "sql",
           file: "category_tree.sql",
-          src: `-- Lấy toàn bộ danh mục con của "Điện tử" (id = 1), kèm đường dẫn
+          src: `CREATE TABLE categories (
+  id        int PRIMARY KEY,
+  parent_id int REFERENCES categories(id),
+  name      text NOT NULL
+);
+INSERT INTO categories VALUES
+  (1, NULL, 'Điện tử'), (2, 1, 'Âm thanh'), (3, 2, 'Tai nghe'),
+  (4, 1, 'Phụ kiện máy tính'), (5, NULL, 'Nhà cửa');
+
+-- Toàn bộ danh mục nằm dưới "Điện tử" (id = 1), kèm đường dẫn
 WITH RECURSIVE tree AS (
-  SELECT id, parent_id, name, 1 AS depth, name::text AS path
+  SELECT id, parent_id, name, 1 AS depth, name AS path
   FROM categories
   WHERE id = 1
   UNION ALL
@@ -166,27 +219,59 @@ SELECT id, name, depth, path FROM tree ORDER BY path;`
           "`ROW_NUMBER()`: đánh số 1, 2, 3... không trùng, kể cả khi giá trị bằng nhau.",
           "`RANK()`: giá trị bằng nhau cùng hạng và bỏ qua hạng kế (1, 1, 3). `DENSE_RANK()` không bỏ hạng (1, 1, 2).",
           "`LAG()`/`LEAD()`: lấy giá trị của dòng trước/sau trong cửa sổ.",
-          "`SUM() OVER (ORDER BY ...)`: tổng lũy kế."
+          "`SUM() OVER (ORDER BY ...)`: tổng luỹ kế. Mặc định các dòng có cùng giá trị ORDER BY được cộng một lượt và nhận cùng tổng; thêm `ROWS UNBOUNDED PRECEDING` để cộng dồn từng dòng."
         ],
         code: {
           lang: "sql",
           file: "window.sql",
-          src: `-- Đơn mới nhất của mỗi khách hàng
-SELECT *
+          src: `-- Đơn mới nhất của mỗi khách. Thêm id để không bốc thăm khi hai đơn cùng giây
+SELECT id, customer_id, total, created_at
 FROM (
   SELECT o.*,
-         ROW_NUMBER() OVER (PARTITION BY customer_id ORDER BY created_at DESC) AS rn
+         ROW_NUMBER() OVER (PARTITION BY customer_id ORDER BY created_at DESC, id DESC) AS rn
   FROM orders o
 ) x
 WHERE rn = 1;
 
--- Doanh thu theo ngày, lũy kế và chênh lệch so với ngày trước
-SELECT day,
-       revenue,
-       SUM(revenue) OVER (ORDER BY day)  AS running_total,
-       revenue - LAG(revenue) OVER (ORDER BY day) AS diff_vs_prev_day
-FROM daily_revenue
-ORDER BY day;`
+-- Luỹ kế doanh thu theo từng đơn
+SELECT id, created_at, total,
+       SUM(total) OVER (ORDER BY created_at, id ROWS UNBOUNDED PRECEDING) AS running_total
+FROM orders
+WHERE status = 'paid'
+ORDER BY created_at, id;`
+        }
+      },
+      {
+        h: "So với tháng trước: LAG so với DÒNG trước, không phải tháng trước",
+        p: [
+          "Đây là lỗi làm sai báo cáo mà không ai thấy. Tháng 3/2026 của shop không có đơn nào đã trả tiền, nên sau `GROUP BY` không có dòng cho tháng 3. `LAG` của tháng 4 lấy dòng liền trước, tức tháng 2, và báo cáo ghi “tháng 4 tăng 127% so với tháng trước” trong khi tháng trước bằng 0.",
+          "Cách đúng gồm ba bước: sinh đủ các tháng bằng `generate_series`, `LEFT JOIN` doanh thu vào rồi `COALESCE` thành 0, sau đó mới `LAG`. Chia cho `NULLIF(tháng_trước, 0)`: tháng trước bằng 0 thì kết quả là NULL (hiện “không so được”) thay vì lỗi chia cho 0."
+        ],
+        code: {
+          lang: "sql",
+          file: "monthly_growth.sql",
+          src: `WITH months AS (
+  SELECT m::date AS month
+  FROM generate_series(date '2026-01-01', date '2026-05-01', interval '1 month') m
+), revenue AS (
+  SELECT date_trunc('month', created_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date AS month,
+         SUM(total) AS revenue
+  FROM orders WHERE status = 'paid' GROUP BY 1
+), filled AS (
+  SELECT m.month, COALESCE(r.revenue, 0) AS revenue
+  FROM months m LEFT JOIN revenue r USING (month)
+)
+SELECT month, revenue,
+       round(100 * (revenue - LAG(revenue) OVER w) / NULLIF(LAG(revenue) OVER w, 0), 1) AS growth_pct
+FROM filled
+WINDOW w AS (ORDER BY month)
+ORDER BY month;
+--    month    |  revenue   | growth_pct
+--  2026-01-01 | 9970000.00 |
+--  2026-02-01 | 2190000.00 |      -78.0
+--  2026-03-01 |          0 |     -100.0
+--  2026-04-01 | 4980000.00 |
+--  2026-05-01 |  525000.00 |      -89.5`
         }
       }
     ],
@@ -194,41 +279,43 @@ ORDER BY day;`
       "CTE (`WITH`) giúp chia truy vấn phức tạp thành các bước có tên, dễ đọc và dễ debug.",
       "`WITH RECURSIVE` = phần neo + `UNION ALL` + phần đệ quy; phù hợp để duyệt dữ liệu cây.",
       "Window function tính trên tập dòng liên quan mà không gộp dòng như GROUP BY.",
-      "ROW_NUMBER để lấy top-N mỗi nhóm; RANK/DENSE_RANK để xếp hạng; LAG/LEAD để so sánh dòng kề."
+      "ROW_NUMBER để lấy top-N mỗi nhóm; RANK/DENSE_RANK để xếp hạng; LAG/LEAD để so sánh dòng kề.",
+      "Trước khi so kỳ này với kỳ trước, lấp đủ các kỳ trống bằng `generate_series` + `LEFT JOIN` + `COALESCE`."
     ],
     pitfalls: [
       "Không đặt giới hạn độ sâu trong recursive CTE: dữ liệu có chu trình sẽ làm truy vấn chạy mãi. Thêm điều kiện `depth < N` hoặc dùng mệnh đề `CYCLE`.",
       "Lọc theo kết quả window function ngay trong `WHERE` (ví dụ `WHERE ROW_NUMBER() OVER(...) = 1`) là lỗi, vì WHERE chạy trước window. Hãy bọc trong subquery hoặc CTE rồi mới lọc.",
-      "Quên `ORDER BY` trong `OVER()` khi dùng `LAG` hoặc tổng lũy kế khiến thứ tự không xác định và kết quả sai."
+      "Quên `ORDER BY` trong `OVER()` khi dùng `LAG` hoặc tổng lũy kế khiến thứ tự không xác định và kết quả sai.",
+      "Dùng `LAG` trên bảng doanh thu tháng bị thiếu tháng: phần trăm tăng trưởng sai mà không có lỗi nào. Kiểm tra bằng cách đếm số dòng, 12 tháng phải ra 12 dòng."
     ],
     quiz: [
       {
-        q: "Bạn cần lấy đúng 1 đơn hàng mới nhất cho mỗi khách, kể cả khi có hai đơn cùng thời điểm. Hàm nào phù hợp nhất?",
+        q: "Bạn cần đúng một đơn mới nhất cho mỗi khách, kể cả khi hai đơn trùng thời điểm. Hàm nào phù hợp nhất?",
         options: ["RANK()", "DENSE_RANK()", "COUNT(*)", "ROW_NUMBER()"],
         answer: 3,
-        explain: "ROW_NUMBER luôn đánh số duy nhất nên lọc rn = 1 chắc chắn ra 1 dòng. RANK và DENSE_RANK cho hai dòng bằng nhau cùng hạng 1 nên có thể ra 2 dòng. COUNT không đánh số thứ tự."
+        explain: "ROW_NUMBER đánh số không trùng nên lọc `rn = 1` luôn ra một dòng. RANK và DENSE_RANK cho hai đơn bằng nhau cùng hạng 1, kết quả có hai dòng cho một khách. Nhớ thêm `id` vào ORDER BY để dòng được chọn là cố định."
       },
       {
-        q: "Recursive CTE dừng lại khi nào?",
+        q: "Recursive CTE duyệt cây danh mục chạy mãi không xong. Nguyên nhân hay gặp nhất?",
         options: [
-          "Khi phần đệ quy không sinh thêm dòng mới nào",
-          "Khi phần neo trả về rỗng lần thứ hai",
-          "Sau đúng 100 vòng lặp",
-          "Khi gặp ORDER BY"
+          "Dữ liệu có vòng: A là cha của B và B lại là cha của A",
+          "Phần neo dùng WHERE nên chỉ trả về một dòng gốc",
+          "Cây sâu hơn 100 tầng, vượt giới hạn mặc định",
+          "Dùng UNION ALL trong khi đúng ra phải JOIN"
         ],
         answer: 0,
-        explain: "Postgres lặp lại phần đệ quy trên kết quả của vòng trước; khi vòng đó không trả dòng nào thì dừng. Không có giới hạn 100 vòng mặc định, vì vậy bạn phải tự chống chu trình."
+        explain: "Phần đệ quy chỉ dừng khi không sinh thêm dòng. Có vòng thì luôn sinh thêm. PostgreSQL không có giới hạn 100 vòng nào, nên phải tự chặn bằng cột depth hoặc mệnh đề CYCLE. UNION ALL là cú pháp bình thường của CTE đệ quy."
       },
       {
-        q: "Điểm khác biệt cốt lõi giữa window function và GROUP BY là gì?",
+        q: "Bảng đơn hàng cần hiện mỗi đơn kèm tổng chi của khách đặt đơn đó. Vì sao `SUM(total) OVER (PARTITION BY customer_id)` hợp hơn `GROUP BY customer_id`?",
         options: [
-          "Window function chỉ dùng được với số nguyên",
-          "Window function giữ nguyên từng dòng, GROUP BY gộp các dòng thành một",
-          "GROUP BY nhanh hơn trong mọi trường hợp",
-          "Window function không dùng được cùng WHERE"
+          "Vì GROUP BY không tính được tổng của kiểu numeric",
+          "Vì window function giữ nguyên từng dòng đơn hàng",
+          "Vì window function luôn chạy nhanh hơn GROUP BY",
+          "Vì GROUP BY không dùng chung được với WHERE"
         ],
         answer: 1,
-        explain: "Window function trả giá trị tính toán cho từng dòng mà không làm mất dòng, còn GROUP BY trả một dòng cho mỗi nhóm. Window function dùng được với nhiều kiểu dữ liệu và vẫn kết hợp với WHERE (WHERE lọc trước)."
+        explain: "GROUP BY gộp mọi đơn của một khách thành một dòng, mất chi tiết từng đơn. Window function tính trên nhóm mà vẫn trả về từng dòng. Tốc độ thì tuỳ dữ liệu, còn GROUP BY dùng chung với WHERE bình thường."
       }
     ]
   },
@@ -247,6 +334,9 @@ ORDER BY day;`
       },
       {
         h: "Các loại ràng buộc chính",
+        p: [
+          "Đặt tên constraint rõ ràng (ví dụ `customers_email_key`) giúp bạn đổi lỗi từ DB thành thông báo cho người dùng. Mỗi loại vi phạm có mã SQLSTATE riêng, driver `pg` để trong `err.code`: UNIQUE là `23505`, CHECK là `23514`, NOT NULL là `23502`. Khoá ngoại có hai mã: `23503` cho FK thường, và từ PostgreSQL 18 là `23001` khi FK khai báo `ON DELETE RESTRICT`. Code chỉ bắt `23503` sẽ trả 500 khi xoá khách còn đơn."
+        ],
         list: [
           "`PRIMARY KEY`: định danh duy nhất mỗi dòng, ngầm định NOT NULL + UNIQUE và tự tạo index.",
           "`FOREIGN KEY`: giá trị phải tồn tại ở bảng được tham chiếu. Postgres KHÔNG tự tạo index cho cột FK ở bảng con, bạn nên tự tạo.",
@@ -254,44 +344,58 @@ ORDER BY day;`
           "`CHECK`: biểu thức phải đúng, ví dụ `price >= 0` hoặc `end_at > start_at`.",
           "`NOT NULL`: cột bắt buộc có giá trị. Nên là mặc định trừ khi có lý do rõ ràng để cho phép NULL."
         ],
-        p: [
-          "Đặt tên constraint rõ ràng (ví dụ `users_email_key`) giúp bạn map lỗi từ DB sang thông báo cho người dùng. Khi vi phạm UNIQUE, Postgres trả SQLSTATE `23505`; vi phạm FK là `23503`; CHECK là `23514`."
-        ],
         code: {
           lang: "sql",
-          file: "schema.sql",
-          src: `CREATE TABLE users (
-  id         bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-  email      text NOT NULL,
-  created_at timestamptz NOT NULL DEFAULT now(),
-  CONSTRAINT users_email_key UNIQUE (email)
-);
+          file: "constraints.sql",
+          src: `-- Chạy trên schema shop. Từng câu dưới đây bị từ chối, xem mã lỗi:
+INSERT INTO customers (full_name, email) VALUES ('Người khác', 'an@example.com');
+-- LỖI 23505 customers_email_key
+INSERT INTO orders (customer_id, total) VALUES (999, 100000);
+-- LỖI 23503 không có khách 999
+UPDATE products SET stock = stock - 5 WHERE id = 7;
+-- LỖI 23514 products_stock_check: kho chỉ còn 1
+DELETE FROM customers WHERE id = 1;
+-- LỖI 23001 (bản 17 trở về trước: 23503): khách còn đơn, FK là RESTRICT
 
-CREATE TABLE orders (
-  id           bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-  user_id      bigint NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
-  status       text NOT NULL DEFAULT 'pending'
-               CHECK (status IN ('pending', 'paid', 'cancelled')),
-  total_amount numeric(14,2) NOT NULL CHECK (total_amount >= 0)
-);
+-- Thêm ràng buộc cho bảng đã có: đặt tên để sau này nhận ra trong log
+ALTER TABLE orders ADD CONSTRAINT orders_total_max CHECK (total <= 500000000);
 
-CREATE TABLE order_items (
-  order_id   bigint NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
-  product_id bigint NOT NULL,
-  quantity   int NOT NULL CHECK (quantity > 0),
-  PRIMARY KEY (order_id, product_id)
-);
-
--- FK không tự có index: tạo để JOIN và xoá cha không phải quét cả bảng
-CREATE INDEX orders_user_id_idx ON orders (user_id);`
+-- FK không tự có index: tạo để JOIN và để xoá dòng cha không phải quét cả bảng con
+CREATE INDEX orders_customer_id_idx ON orders (customer_id);
+CREATE INDEX order_items_product_id_idx ON order_items (product_id);`
         }
       },
       {
         h: "Chọn hành vi ON DELETE",
         p: [
           "Khi xoá dòng cha, FK quyết định số phận dòng con. `RESTRICT`/`NO ACTION` (mặc định là NO ACTION) chặn xoá nếu còn con. `CASCADE` xoá luôn con, hợp với quan hệ \"sở hữu\" như order → order_items. `SET NULL` giữ con nhưng bỏ liên kết, hợp với bài viết khi tác giả rời đi.",
-          "Hãy cân nhắc kỹ với `CASCADE`: xoá một user có thể kéo theo hàng nghìn dòng ở nhiều bảng. Với dữ liệu tài chính như đơn hàng, thường nên `RESTRICT` và dùng soft delete ở tầng nghiệp vụ."
+          "Cân nhắc kỹ với `CASCADE`: xoá một khách có thể kéo theo hàng nghìn dòng ở nhiều bảng. Schema shop chọn `orders → order_items` là CASCADE vì dòng hàng không có nghĩa khi mất đơn, còn `customers → orders` là RESTRICT vì đơn hàng là chứng từ, muốn “xoá” khách thì đánh dấu ngừng hoạt động."
         ]
+      },
+      {
+        h: "Đổi mã lỗi thành thông báo cho người dùng",
+        p: [
+          "Để constraint chặn rồi mà API trả 500 thì người dùng không biết sửa gì. Bắt lỗi ở một chỗ, tra theo tên constraint, trả đúng mã HTTP."
+        ],
+        code: {
+          lang: "typescript",
+          file: "db-errors.ts",
+          src: `import { DatabaseError } from 'pg';
+
+const MESSAGES: Record<string, { status: number; detail: string }> = {
+  customers_email_key: { status: 409, detail: 'Email này đã được đăng ký.' },
+  products_stock_check: { status: 409, detail: 'Sản phẩm không đủ hàng.' },
+};
+
+export function toHttpError(err: unknown): { status: number; detail: string } | null {
+  if (!(err instanceof DatabaseError)) return null;
+  if (err.constraint && MESSAGES[err.constraint]) return MESSAGES[err.constraint];
+  if (err.code === '23503' || err.code === '23001') {
+    return { status: 409, detail: 'Dữ liệu đang được nơi khác dùng hoặc không tồn tại.' };
+  }
+  return null; // lỗi lạ: để middleware chung trả 500 và ghi log
+}`
+        }
       }
     ],
     summary: [
@@ -301,38 +405,38 @@ CREATE INDEX orders_user_id_idx ON orders (user_id);`
       "ON DELETE CASCADE cho quan hệ sở hữu, RESTRICT cho dữ liệu quan trọng, SET NULL cho liên kết tùy chọn."
     ],
     pitfalls: [
-      "Chỉ kiểm tra trùng email ở code (SELECT rồi INSERT): hai request đồng thời vẫn tạo hai bản ghi. Hãy dựa vào UNIQUE constraint và bắt lỗi `23505`.",
+      "Chỉ kiểm tra trùng email ở code (SELECT rồi INSERT): hai request đồng thời vẫn tạo hai bản ghi. Dựa vào UNIQUE constraint và bắt lỗi `23505`.",
       "Dùng `ON DELETE CASCADE` tràn lan khiến một lệnh xoá nhầm lan ra cả hệ thống. Chỉ dùng cho quan hệ cha-con thật sự.",
       "Quên index trên cột FK làm JOIN chậm và mỗi lần xoá dòng cha phải quét toàn bảng con."
     ],
     quiz: [
       {
-        q: "Vì sao chỉ kiểm tra \"email đã tồn tại\" trong code là chưa đủ?",
+        q: "Form đăng ký đã `SELECT` kiểm tra email trước khi `INSERT`, nhưng bảng vẫn có hai tài khoản cùng email, tạo cách nhau 3 ms. Vì sao?",
         options: [
           "Vì SELECT trong code không thấy được email viết hoa",
-          "Vì Postgres không so sánh chuỗi chính xác được",
-          "Vì hai request đồng thời có thể cùng qua bước kiểm tra",
-          "Vì kiểm tra trong code chậm hơn UNIQUE constraint"
+          "Vì PostgreSQL bỏ qua dòng mới khi bảng quá lớn",
+          "Vì hai request cùng qua bước kiểm tra trước khi ghi",
+          "Vì kết nối thứ hai đọc từ một bản sao bị trễ"
         ],
         answer: 2,
-        explain: "Đây là race condition kiểu check-then-act: cả hai request thấy email chưa có rồi cùng ghi. UNIQUE constraint được DB kiểm tra nguyên tử nên chặn được. Các lựa chọn khác sai về bản chất."
+        explain: "Cả hai request thấy email chưa có rồi cùng ghi. UNIQUE được kiểm tra ngay lúc ghi nên một trong hai sẽ nhận 23505. Viết hoa hay bản sao trễ cũng gây trùng được, nhưng khoảng cách 3 ms chỉ rõ đây là hai request chạy song song."
       },
       {
-        q: "Quan hệ orders → order_items nên dùng ON DELETE gì?",
-        options: ["SET NULL", "SET DEFAULT", "Không cần FK", "CASCADE"],
+        q: "Xoá một đơn nháp thì các dòng hàng của đơn đó phải mất theo. Khoá ngoại `order_items.order_id` nên khai báo gì?",
+        options: ["ON DELETE SET NULL", "ON DELETE RESTRICT", "ON DELETE NO ACTION", "ON DELETE CASCADE"],
         answer: 3,
-        explain: "order_items không có ý nghĩa khi không còn order, nên xoá order thì xoá luôn item (CASCADE). SET NULL tạo item mồ côi; bỏ FK làm mất toàn vẹn; SET DEFAULT không có giá trị mặc định hợp lý."
+        explain: "Dòng hàng thuộc hẳn về đơn nên CASCADE là hợp. RESTRICT và NO ACTION bắt xoá dòng hàng trước. SET NULL thì lỗi, vì `order_id` nằm trong khoá chính nên không được NULL."
       },
       {
-        q: "Khi tạo FOREIGN KEY, Postgres tự động làm gì?",
+        q: "Bảng `order_items` 5 triệu dòng có FK `product_id`. Xoá một sản phẩm chưa ai mua mà mất 2 giây. Vì sao?",
         options: [
-          "Chỉ kiểm tra ràng buộc, không tự tạo index cho cột FK",
-          "Tự tạo index trên cột FK ở cả hai bảng",
-          "Tự tạo index trên cột FK ở bảng con",
-          "Tự chuyển cột FK thành NOT NULL"
+          "Cột FK ở bảng con chưa có index nên phải quét cả bảng",
+          "PostgreSQL xây lại toàn bộ index mỗi khi có lệnh DELETE",
+          "Khoá ngoại khoá toàn bộ hai bảng cho tới lúc xoá xong",
+          "Sản phẩm có tên dài nên việc so sánh chuỗi mất nhiều thời gian"
         ],
         answer: 0,
-        explain: "Cột được tham chiếu phải có PK hoặc UNIQUE (nên đã có index), nhưng cột FK ở bảng con không tự có index. FK cũng không tự đặt NOT NULL, bạn phải khai báo riêng."
+        explain: "PostgreSQL phải tìm xem còn dòng con nào trỏ tới sản phẩm. FK không tự tạo index ở bảng con, nên việc tìm đó là quét 5 triệu dòng. Thêm index trên `product_id` là hết. FK chỉ khoá dòng liên quan, không khoá cả bảng."
       }
     ]
   },
@@ -351,53 +455,77 @@ CREATE INDEX orders_user_id_idx ON orders (user_id);`
       },
       {
         h: "Những lựa chọn quan trọng",
+        p: [
+          "Dưới đây là các lựa chọn bạn sẽ gặp trong hầu hết dự án backend, kèm lý do nên hoặc không nên dùng."
+        ],
         list: [
           "Khoá chính: `bigint GENERATED ALWAYS AS IDENTITY` gọn và nhanh. `uuid` hợp khi cần sinh ID ở client hoặc không muốn lộ số lượng bản ghi. PostgreSQL 18 có hàm `uuidv7()` sinh UUID có thứ tự thời gian, chèn vào B-tree tốt hơn UUID v4 ngẫu nhiên (`gen_random_uuid()`, hoặc alias mới `uuidv4()`). Đánh đổi: 48 bit đầu của UUID v7 là timestamp, nên ai thấy ID cũng biết bản ghi được tạo lúc nào; nếu điều đó nhạy cảm, dùng v4 cho ID công khai.",
           "Thời gian: dùng `timestamptz`. Postgres lưu nội bộ theo UTC và chuyển đổi theo `TimeZone` của session khi hiển thị. `timestamp` (không tz) chỉ lưu \"giờ đồng hồ\", dễ lệch khi server và người dùng khác múi giờ.",
           "Tiền: dùng `numeric(p, s)` hoặc lưu số nguyên đơn vị nhỏ nhất (đồng, cent) bằng `bigint`. Không dùng `real`/`double precision` vì số thực nhị phân không biểu diễn chính xác 0.1.",
           "Chuỗi: `text` và `varchar(n)` có hiệu năng như nhau trong Postgres. Dùng `text` kèm CHECK độ dài nếu cần giới hạn.",
           "`jsonb`: lưu JSON dạng nhị phân, hỗ trợ toán tử và GIN index. Hợp với thuộc tính linh hoạt, không thay thế cho cột có cấu trúc rõ.",
-          "`enum`: gọn và an toàn kiểu, nhưng thêm giá trị dễ còn xoá/đổi tên giá trị thì khó. Nhiều đội chọn `text + CHECK` hoặc bảng tra cứu cho linh hoạt.",
+          "`enum`: gọn và an toàn kiểu. Thêm giá trị (`ALTER TYPE ... ADD VALUE`) và đổi tên (`RENAME VALUE`) đều là một lệnh, nhưng không có lệnh xoá giá trị: phải tạo type mới rồi chuyển cột sang. Nhiều đội chọn `text + CHECK` hoặc bảng tra cứu cho linh hoạt.",
           "Array (`text[]`): tiện cho danh sách nhỏ như tags, nhưng nếu cần JOIN hay ràng buộc FK thì nên tách bảng."
-        ],
-        p: [
-          "Dưới đây là các lựa chọn bạn sẽ gặp trong hầu hết dự án backend, kèm lý do nên hoặc không nên dùng."
         ]
       },
       {
         h: "Ví dụ thực tế",
         p: [
-          "Bảng sản phẩm dưới đây kết hợp các kiểu trên. Chú ý cách truy vấn `jsonb` bằng toán tử `->>` (lấy text) và `@>` (chứa), cùng GIN index để tăng tốc."
+          "Shop muốn lưu thêm nhãn và thuộc tính riêng cho từng loại hàng (màu, thời gian bảo hành). Thêm hai cột vào `products` rồi chú ý cách viết điều kiện: chỉ toán tử `@>` (chứa) mới dùng được GIN index. `'bluetooth' = ANY (tags)` và `attributes->>'color' = 'black'` cho cùng kết quả nhưng quét cả bảng."
         ],
         code: {
           lang: "sql",
-          file: "products.sql",
-          src: `CREATE TABLE products (
-  id          uuid PRIMARY KEY DEFAULT uuidv7(),
-  name        text NOT NULL CHECK (length(name) <= 200),
-  price       numeric(12,2) NOT NULL CHECK (price >= 0),
-  tags        text[] NOT NULL DEFAULT '{}',
-  attributes  jsonb NOT NULL DEFAULT '{}',
-  created_at  timestamptz NOT NULL DEFAULT now()
-);
+          file: "types.sql",
+          src: `ALTER TABLE products
+  ADD COLUMN tags       text[] NOT NULL DEFAULT '{}',
+  ADD COLUMN attributes jsonb  NOT NULL DEFAULT '{}';
+
+UPDATE products
+SET tags = '{audio,bluetooth}', attributes = '{"color": "black", "warranty_months": 12}'
+WHERE id IN (1, 6);
 
 CREATE INDEX products_attributes_gin ON products USING gin (attributes);
+CREATE INDEX products_tags_gin ON products USING gin (tags);
 
-INSERT INTO products (name, price, tags, attributes)
-VALUES ('Tai nghe X', 1990000.00, '{audio,bluetooth}', '{"color": "black", "warranty_months": 12}');
-
--- Lọc theo thuộc tính jsonb và tag
+-- Viết bằng @> thì dùng được GIN
 SELECT name, attributes->>'color' AS color
 FROM products
 WHERE attributes @> '{"color": "black"}'
-  AND 'bluetooth' = ANY (tags);
+  AND tags @> ARRAY['bluetooth'];
+
+-- Muốn lọc bằng ->> thì cần index trên đúng biểu thức đó
+CREATE INDEX products_color_idx ON products ((attributes->>'color'));
 
 -- Hiển thị theo giờ Việt Nam
-SELECT created_at AT TIME ZONE 'Asia/Ho_Chi_Minh' FROM products;
+SELECT id, created_at AT TIME ZONE 'Asia/Ho_Chi_Minh' AS gio_vn FROM orders;
 
 -- Vì sao không dùng float cho tiền
 SELECT 0.1::float8 + 0.2::float8 = 0.3::float8 AS float_ok,   -- false
-       0.1::numeric + 0.2::numeric = 0.3::numeric AS numeric_ok; -- true`
+       0.1::numeric + 0.2::numeric = 0.3::numeric AS numeric_ok; -- true
+
+-- UUID v7 (từ PostgreSQL 18): Task API ở các chương khác dùng kiểu id này
+SELECT uuidv7();`
+        }
+      },
+      {
+        h: "Tiền đi từ PostgreSQL sang JavaScript thì thành chuỗi",
+        p: [
+          "Driver `pg` trả `numeric`, `bigint`, và cả `count(*)`, `sum(...)` về dạng string, vì `number` của JavaScript không giữ đúng số lớn hơn 2^53 và số thập phân. Đây là chủ ý, không phải lỗi. Nhưng cộng hai giá trị đó bằng `+` thì ra nối chuỗi: `'19.90' + '5.00'` là `'19.905.00'`.",
+          "Theo thứ tự nên chọn: để SQL cộng sẵn rồi trả string cho client; cần tính trong code thì đổi sang số nguyên đơn vị nhỏ nhất bằng `BigInt`, hoặc dùng thư viện decimal. Chỉ dùng `Number()` cho giá trị chắc chắn nhỏ, như `count(*)` của một trang."
+        ],
+        code: {
+          lang: "typescript",
+          file: "money.ts",
+          src: `const { rows } = await pool.query(
+  'SELECT qty, price, qty * price AS line_total FROM order_items WHERE order_id = $1', [7]);
+// rows[0] = { qty: 1, price: '490000.00', line_total: '490000.00' }  <- price là string
+
+const wrong = rows.reduce((s, r) => s + r.line_total, 0); // '0490000.0035000.00'
+
+// Đúng: để database cộng, giữ nguyên string khi trả JSON
+const { rows: [sum] } = await pool.query(
+  'SELECT COALESCE(SUM(qty * price), 0) AS total FROM order_items WHERE order_id = $1', [7]);
+// sum.total = '525000.00'`
         }
       }
     ],
@@ -406,41 +534,43 @@ SELECT 0.1::float8 + 0.2::float8 = 0.3::float8 AS float_ok,   -- false
       "Tiền dùng `numeric` hoặc số nguyên đơn vị nhỏ nhất, không bao giờ dùng float.",
       "`uuidv7()` (PostgreSQL 18) cho UUID có thứ tự, thân thiện với index hơn UUID v4.",
       "`jsonb` cho thuộc tính linh hoạt, kèm GIN index; đừng biến mọi thứ thành JSON.",
-      "`text` và `varchar(n)` hiệu năng như nhau; enum khó sửa khi cần xoá giá trị."
+      "`text` và `varchar(n)` hiệu năng như nhau; enum thêm và đổi tên giá trị dễ, xoá thì phải tạo type mới.",
+      "`pg` trả `numeric`, `bigint`, `count`, `sum` về dạng string: tính trong SQL hoặc dùng BigInt."
     ],
     pitfalls: [
       "Lưu thời gian bằng `timestamp` không tz rồi server đổi múi giờ, dữ liệu lệch 7 tiếng. Luôn dùng `timestamptz`.",
       "Dùng `double precision` cho số dư ví, cộng dồn sai lệch từng đồng. Dùng `numeric` hoặc `bigint`.",
-      "Nhét toàn bộ dữ liệu vào một cột `jsonb` để \"khỏi migration\": mất ràng buộc, khó truy vấn, khó index. Chỉ dùng jsonb cho phần thật sự linh hoạt."
+      "Nhét toàn bộ dữ liệu vào một cột `jsonb` để \"khỏi migration\": mất ràng buộc, khó truy vấn, khó index. Chỉ dùng jsonb cho phần thật sự linh hoạt.",
+      "Cộng tiền bằng `+` hoặc `reduce` trên kết quả của `pg`: ra chuỗi dài như `0490000.0035000.00`, hoặc `NaN` khi định dạng. Nhân bằng `*` thì JavaScript tự ép kiểu nên trông đúng, tới số lớn mới lệch."
     ],
     quiz: [
       {
-        q: "Kiểu nào phù hợp nhất để lưu số tiền trong đơn hàng?",
+        q: "Cột `total` của đơn hàng nên dùng kiểu nào để cộng một triệu đơn vẫn khớp sổ kế toán từng đồng?",
         options: ["real", "numeric(14,2)", "double precision", "text"],
         answer: 1,
-        explain: "numeric lưu số thập phân chính xác. real và double precision là số thực nhị phân, có sai số làm tròn. text không cho phép tính toán và kiểm tra kiểu."
+        explain: "numeric tính thập phân chính xác. real và double precision là số thực nhị phân, sai số nhỏ cộng dồn một triệu lần thành lệch thật. text thì không cộng được và nhận cả giá trị rác."
       },
       {
-        q: "Phát biểu nào đúng về `timestamptz` trong PostgreSQL?",
+        q: "Server chuyển từ múi giờ Việt Nam sang UTC, các mốc giờ cũ bỗng lệch 7 tiếng. Cột thời gian đang là kiểu gì, và đúng ra phải là gì?",
         options: [
-          "Nó lưu kèm tên múi giờ của từng giá trị",
-          "Nó chỉ dùng được khi server đặt múi giờ UTC",
-          "Nó lưu theo UTC và hiển thị theo TimeZone của session",
-          "Nó tốn gấp đôi dung lượng so với timestamp thường"
+          "Đang là `timestamptz`, đúng ra phải là `timestamp`",
+          "Đang là `timestamptz`, cần lưu kèm tên múi giờ",
+          "Đang là `timestamp`, đúng ra phải là `timestamptz`",
+          "Đang là `date`, đúng ra phải là `timestamp`"
         ],
         answer: 2,
-        explain: "timestamptz chuẩn hoá về UTC khi lưu và hiển thị theo TimeZone của session; nó không lưu tên múi giờ gốc. Cả timestamp và timestamptz đều dùng 8 byte."
+        explain: "`timestamp` chỉ lưu giờ đồng hồ, không biết đó là giờ ở đâu, nên đổi múi giờ là hiểu sai. `timestamptz` quy về UTC lúc lưu và đổi theo TimeZone lúc hiển thị. Nó không lưu tên múi giờ gốc, và cũng không cần."
       },
       {
-        q: "Vì sao UUID v7 thường tốt hơn UUID v4 làm khoá chính?",
+        q: "Bảng sự kiện ghi 5.000 dòng mỗi giây, khoá chính UUID v4 làm index phình và ghi chậm dần. Đổi sang UUID v7 giúp gì?",
         options: [
-          "UUID v7 chỉ dài 64 bit nên index nhỏ bằng một nửa",
-          "UUID v4 không lưu được trong kiểu uuid của Postgres",
+          "UUID v7 chỉ dài 64 bit nên index nhỏ còn một nửa",
+          "UUID v7 được nén sẵn khi PostgreSQL ghi xuống đĩa",
           "UUID v7 không bao giờ trùng, còn v4 thỉnh thoảng trùng",
-          "UUID v7 tăng dần theo thời gian nên chèn vào B-tree ít page split"
+          "UUID v7 tăng theo thời gian nên dòng mới nằm cuối index"
         ],
         answer: 3,
-        explain: "UUID v7 chứa timestamp ở đầu nên các giá trị mới nằm cuối index, giảm page split. Cả hai đều 128 bit, xác suất trùng đều cực nhỏ, và đều lưu được trong kiểu uuid."
+        explain: "Giá trị tăng dần được chèn vào trang cuối của B-tree, ít phải tách trang rải rác như v4 ngẫu nhiên. Cả hai đều 128 bit và xác suất trùng đều cực nhỏ. Đổi lại, nhìn v7 là biết bản ghi tạo lúc nào."
       }
     ]
   },
@@ -457,14 +587,16 @@ SELECT 0.1::float8 + 0.2::float8 = 0.3::float8 AS float_ok,   -- false
           lang: "sql",
           file: "views.sql",
           src: `CREATE MATERIALIZED VIEW daily_revenue AS
-SELECT date_trunc('day', created_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date AS day,
-       SUM(total_amount) AS revenue,
-       COUNT(*)          AS orders
+SELECT (created_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date AS day,
+       SUM(total) AS revenue,
+       COUNT(*)   AS orders
 FROM orders
 WHERE status = 'paid'
 GROUP BY 1;
 
 CREATE UNIQUE INDEX daily_revenue_day_idx ON daily_revenue (day);
+
+SELECT * FROM daily_revenue ORDER BY day;
 
 -- Chạy định kỳ bằng cron/job scheduler
 REFRESH MATERIALIZED VIEW CONCURRENTLY daily_revenue;`
@@ -474,12 +606,15 @@ REFRESH MATERIALIZED VIEW CONCURRENTLY daily_revenue;`
         h: "Function và Trigger",
         p: [
           "Function (viết bằng SQL hoặc PL/pgSQL) chạy ngay trong database, gần dữ liệu. Trigger gắn function vào sự kiện `INSERT`/`UPDATE`/`DELETE` và chạy tự động, cùng transaction với câu lệnh gây ra nó.",
-          "Trường hợp dùng trigger hợp lý: tự cập nhật cột `updated_at`, ghi audit log mức thấp, duy trì cột `tsvector` cho full-text search. Đây là những việc kỹ thuật, không phụ thuộc nghiệp vụ, và phải đúng với mọi nguồn ghi."
+          "Trường hợp dùng trigger hợp lý: tự cập nhật cột `updated_at`, ghi audit log mức thấp, duy trì cột `tsvector` cho full-text search. Đây là những việc kỹ thuật, không phụ thuộc nghiệp vụ, và phải đúng với mọi nguồn ghi.",
+          "Trigger gán `NEW.updated_at` thì bảng phải có cột `updated_at`. Schema shop chưa có cột này nên câu đầu tiên là thêm cột. Quên bước đó, tạo trigger vẫn thành công, nhưng từ lúc ấy mọi `UPDATE orders` đều lỗi `42703: record \"new\" has no field \"updated_at\"`."
         ],
         code: {
           lang: "sql",
           file: "updated_at_trigger.sql",
-          src: `CREATE OR REPLACE FUNCTION set_updated_at() RETURNS trigger
+          src: `ALTER TABLE orders ADD COLUMN updated_at timestamptz NOT NULL DEFAULT now();
+
+CREATE OR REPLACE FUNCTION set_updated_at() RETURNS trigger
 LANGUAGE plpgsql AS $$
 BEGIN
   NEW.updated_at := now();
@@ -490,7 +625,10 @@ $$;
 CREATE TRIGGER orders_set_updated_at
 BEFORE UPDATE ON orders
 FOR EACH ROW
-EXECUTE FUNCTION set_updated_at();`
+EXECUTE FUNCTION set_updated_at();
+
+-- Thử ngay: cột phải đổi dù câu lệnh không nhắc tới nó
+UPDATE orders SET status = 'paid' WHERE id = 6 RETURNING id, status, updated_at;`
         }
       },
       {
@@ -510,41 +648,350 @@ EXECUTE FUNCTION set_updated_at();`
     pitfalls: [
       "Đặt logic gửi email hay gọi API ngoài trong trigger: transaction dài, khó retry, lỗi khó hiểu. Hãy dùng outbox pattern hoặc xử lý ở tầng ứng dụng.",
       "Tạo function/trigger bằng tay trên production mà không có migration: môi trường khác nhau, không ai biết nó tồn tại.",
-      "Quên refresh materialized view nên dashboard hiện số liệu cũ mà không ai nhận ra. Hãy lập lịch và giám sát thời điểm refresh."
+      "Quên refresh materialized view nên dashboard hiện số liệu cũ mà không ai nhận ra. Hãy lập lịch và giám sát thời điểm refresh.",
+      "Tạo trigger xong không thử một câu `UPDATE`: function plpgsql chỉ bị kiểm tra khi chạy, nên sai tên cột tới lúc có người dùng thật mới lộ ra."
     ],
     quiz: [
       {
-        q: "Khác biệt chính giữa view và materialized view?",
+        q: "Dashboard đọc materialized view `daily_revenue`. Sáng nay có 40 đơn mới nhưng số trên dashboard vẫn như tối qua. Vì sao?",
         options: [
-          "Materialized view lưu kết quả và chỉ mới khi REFRESH",
-          "View lưu kết quả xuống đĩa, materialized view thì không",
-          "Materialized view tự cập nhật ngay khi bảng gốc đổi",
-          "View không thể JOIN nhiều bảng, materialized view thì được"
+          "Vì chưa ai chạy REFRESH, view đang giữ kết quả cũ",
+          "Vì materialized view chỉ đếm đơn của ngày hôm trước",
+          "Vì view thiếu index nên không thấy các dòng mới",
+          "Vì transaction của 40 đơn mới chưa được commit"
         ],
         answer: 0,
-        explain: "Materialized view là ảnh chụp kết quả, chỉ mới khi REFRESH. View thường chỉ là truy vấn có tên, không lưu dữ liệu, và có thể JOIN tùy ý."
+        explain: "Materialized view là ảnh chụp, chỉ mới khi REFRESH. View thường thì chạy lại truy vấn mỗi lần đọc nên luôn mới. Index chỉ ảnh hưởng tốc độ và việc REFRESH CONCURRENTLY."
       },
       {
-        q: "Việc nào sau đây là hợp lý để làm bằng trigger?",
+        q: "Việc nào hợp lý để làm bằng trigger?",
         options: [
-          "Tính giá khuyến mãi theo chiến dịch marketing",
-          "Tự động cập nhật cột updated_at khi dòng thay đổi",
-          "Gửi email xác nhận đơn hàng",
-          "Gọi API thanh toán"
+          "Tính giá khuyến mãi theo từng chiến dịch",
+          "Tự cập nhật cột updated_at khi dòng đổi",
+          "Gửi email xác nhận khi có đơn hàng mới",
+          "Gọi API cổng thanh toán khi đơn được tạo"
         ],
         answer: 1,
-        explain: "Cập nhật updated_at là việc kỹ thuật, đơn giản, phải đúng với mọi nguồn ghi. Khuyến mãi là nghiệp vụ hay thay đổi; email và API ngoài là tác vụ I/O không nên chạy trong transaction DB."
+        explain: "updated_at là việc kỹ thuật, đơn giản và phải đúng với mọi nguồn ghi. Khuyến mãi là nghiệp vụ hay đổi, giấu trong DB thì người đọc code không thấy. Email và API ngoài là việc chờ mạng, để trong transaction sẽ giữ khoá và không rút lại được khi rollback."
       },
       {
-        q: "Trigger BEFORE UPDATE chạy trong transaction nào?",
+        q: "Trigger ghi audit log bị lỗi vì bảng audit thiếu cột. Lệnh `UPDATE orders` gây ra trigger thì sao?",
         options: [
-          "Một transaction riêng, sau khi lệnh UPDATE commit",
-          "Không có transaction",
-          "Cùng transaction với lệnh UPDATE gây ra nó",
-          "Một transaction nền do autovacuum tạo"
+          "UPDATE vẫn thành công, chỉ mất dòng audit log",
+          "UPDATE thành công, trigger được chạy lại sau đó",
+          "UPDATE bị huỷ theo, vì cùng một transaction",
+          "UPDATE treo cho tới khi có người sửa trigger"
         ],
         answer: 2,
-        explain: "Trigger chạy trong cùng transaction; nếu trigger lỗi thì cả lệnh UPDATE bị rollback. Đó cũng là lý do trigger chậm sẽ làm chậm chính câu lệnh ghi."
+        explain: "Trigger chạy trong cùng transaction với câu lệnh gây ra nó, nên lỗi của trigger huỷ cả câu UPDATE. Đó cũng là lý do trigger chậm làm chậm mọi lệnh ghi."
+      }
+    ]
+  },
+
+  "p04.m0.t5": {
+    sections: [
+      {
+        h: "Chạy PostgreSQL bằng một lệnh",
+        p: [
+          "Bạn cần một PostgreSQL để gõ SQL. Cách ít rắc rối nhất là Docker: một lệnh, không đụng gì tới máy, xoá đi là sạch. Cả chương dùng PostgreSQL 18.",
+          "Tham số `-p 5432:5432` mở cổng ra máy bạn, `-v shop-data:...` giữ dữ liệu khi container bị xoá. Từ bản 18, image chính thức đặt dữ liệu dưới `/var/lib/postgresql` (bản 17 trở về trước là `/var/lib/postgresql/data`), nên chép lệnh cũ trên mạng sang bản 18 dễ mount nhầm chỗ."
+        ],
+        list: [
+          "Không có Docker: cài thẳng từ postgresql.org/download (Windows có bộ cài, macOS có `brew install postgresql@18`, Linux dùng kho apt/dnf của PGDG). Cài xong có sẵn lệnh `psql`.",
+          "Không cài được gì: các bài tập SQL trên trang này chạy PostgreSQL thật ngay trong trình duyệt (PGlite, PostgreSQL biên dịch sang WebAssembly). Bạn vẫn làm được hết bài tập của chương, chỉ thiếu phần thực hành cần nhiều kết nối cùng lúc.",
+          "Chuỗi kết nối cho ứng dụng: `DATABASE_URL=postgres://postgres:devpass@localhost:5432/shop`, đọc là `postgres://người_dùng:mật_khẩu@máy:cổng/tên_database`."
+        ],
+        code: {
+          lang: "bash",
+          file: "Terminal",
+          src: `docker run -d --name shop-db \\
+  -e POSTGRES_PASSWORD=devpass -e POSTGRES_DB=shop \\
+  -p 5432:5432 -v shop-data:/var/lib/postgresql \\
+  postgres:18
+
+# Mở psql, chương trình dòng lệnh của PostgreSQL
+docker exec -it shop-db psql -U postgres -d shop
+
+# Khi cần dừng, chạy lại, hoặc xoá sạch để làm lại từ đầu
+docker stop shop-db
+docker start shop-db
+docker rm -f shop-db && docker volume rm shop-data`
+        }
+      },
+      {
+        h: "psql: vài lệnh đủ dùng",
+        p: [
+          "Trong `psql` có hai loại lệnh. Câu SQL phải kết thúc bằng dấu `;`. Lệnh riêng của psql bắt đầu bằng `\\` và không cần `;`.",
+          "Dấu nhắc cho biết psql đang chờ gì: `shop=#` là sẵn sàng, `shop-#` là câu lệnh chưa có `;`, `shop'#` là bạn quên đóng nháy đơn. Gõ `\\r` để bỏ câu đang gõ dở."
+        ],
+        list: [
+          "`\\dt`: liệt kê bảng. `\\d orders`: cột, index, ràng buộc của bảng `orders`.",
+          "`\\x`: bật/tắt kiểu hiển thị dọc, dễ đọc khi bảng nhiều cột.",
+          "`\\timing`: in thời gian chạy từng câu.",
+          "`\\i duong/dan/file.sql`: chạy một file SQL. `\\q`: thoát."
+        ]
+      },
+      {
+        h: "Bảng, dòng, cột và schema shop",
+        p: [
+          "Bảng (table) giống một sheet có cột cố định: mỗi cột (column) có tên và kiểu, mỗi dòng (row) là một bản ghi. `id` là khoá chính, dùng để chỉ đúng một dòng. `orders.customer_id` chứa `id` của một dòng bên `customers`: đó là cách hai bảng liên kết với nhau (khoá ngoại).",
+          "Lưu đoạn dưới thành `shop.sql`. Mọi ví dụ SQL trong chương đều chạy được trên bốn bảng này. Bài nào thêm cột hay bảng riêng thì ghi rõ trong bài. Trước khi sang bài mới, chạy lại `shop.sql` là về đúng trạng thái ban đầu."
+        ],
+        code: {
+          lang: "sql",
+          file: "shop.sql",
+          src: `-- Schema shop dùng cho cả chương. Chạy lại file này lúc nào cũng về trạng thái ban đầu.
+-- CẢNH BÁO: hai dòng đầu xoá sạch schema public, chỉ chạy trên database để học.
+DROP SCHEMA public CASCADE;
+CREATE SCHEMA public;
+
+CREATE TABLE customers (
+  id         bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  full_name  text NOT NULL,
+  email      text NOT NULL CONSTRAINT customers_email_key UNIQUE,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE products (
+  id    bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  name  text NOT NULL,
+  price numeric(12,2) NOT NULL CHECK (price >= 0),
+  stock int NOT NULL DEFAULT 0 CONSTRAINT products_stock_check CHECK (stock >= 0)
+);
+CREATE TABLE orders (
+  id          bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  customer_id bigint NOT NULL REFERENCES customers(id) ON DELETE RESTRICT,
+  status      text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'paid', 'cancelled')),
+  total       numeric(12,2) NOT NULL DEFAULT 0 CHECK (total >= 0),
+  created_at  timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE order_items (
+  order_id   bigint NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+  product_id bigint NOT NULL REFERENCES products(id),
+  qty        int NOT NULL CHECK (qty > 0),
+  price      numeric(12,2) NOT NULL CHECK (price >= 0),  -- giá lúc mua
+  PRIMARY KEY (order_id, product_id)
+);
+
+INSERT INTO customers (full_name, email) VALUES
+  ('Nguyễn Văn An', 'an@example.com'), ('Trần Thị Bình', 'binh@example.com'),
+  ('Lê Hoàng Chi', 'chi@example.com'), ('Phạm Quốc Dũng', 'dung@example.com'),
+  ('Vũ Thu Hà', 'ha@example.com');
+INSERT INTO products (name, price, stock) VALUES
+  ('Tai nghe chụp tai Sony WH-1000XM6', 8990000, 10), ('Tai nghe có dây Apple EarPods', 490000, 120),
+  ('Bàn phím cơ Keychron K2', 2190000, 25), ('Chuột Logitech MX Master 3S', 2490000, 3),
+  ('Que ngoáy tai silicon', 35000, 500), ('Loa Bluetooth JBL Go 4', 1190000, 0),
+  ('Điện thoại Pixel 10 (flash sale)', 17990000, 1);
+INSERT INTO orders (customer_id, status, total, created_at) VALUES
+  (1, 'paid',      8990000, '2026-01-15 09:00+07'), (2, 'paid',       980000, '2026-01-20 20:30+07'),
+  (1, 'paid',      2190000, '2026-02-10 11:15+07'), (3, 'cancelled', 2490000, '2026-02-14 08:00+07'),
+  (2, 'paid',      4980000, '2026-04-03 14:45+07'), (3, 'pending',   1190000, '2026-04-20 21:10+07'),
+  (4, 'paid',       525000, '2026-05-02 10:05+07'), (1, 'paid',      2190000, '2025-12-31 23:30+07');
+INSERT INTO order_items (order_id, product_id, qty, price) VALUES
+  (1, 1, 1, 8990000), (2, 2, 2, 490000), (3, 3, 1, 2190000), (4, 4, 1, 2490000), (5, 4, 2, 2490000),
+  (6, 6, 1, 1190000), (7, 2, 1, 490000), (7, 5, 1, 35000), (8, 3, 1, 2190000);`
+        }
+      },
+      {
+        h: "Nạp file và hỏi thử vài câu",
+        p: [
+          "`-v ON_ERROR_STOP=1` bắt psql dừng ở lỗi đầu tiên. Không có nó, psql in lỗi rồi chạy tiếp, cuối cùng bạn có một database thiếu bảng mà tưởng đã xong.",
+          "`SELECT` chọn cột, `FROM` chọn bảng, `WHERE` lọc dòng, `ORDER BY` sắp xếp, `LIMIT` lấy số dòng tối đa. Không có `ORDER BY` thì PostgreSQL trả dòng theo thứ tự nào cũng được, kể cả khi hôm nay trông có vẻ đúng."
+        ],
+        code: {
+          lang: "bash",
+          file: "Terminal",
+          src: `docker cp shop.sql shop-db:/tmp/shop.sql
+docker exec shop-db psql -U postgres -d shop -v ON_ERROR_STOP=1 -f /tmp/shop.sql
+
+docker exec shop-db psql -U postgres -d shop -c "SELECT id, name, stock FROM products WHERE stock < 5 ORDER BY stock, id"
+#  id |               name               | stock
+# ----+----------------------------------+-------
+#   6 | Loa Bluetooth JBL Go 4           |     0
+#   7 | Điện thoại Pixel 10 (flash sale) |     1
+#   4 | Chuột Logitech MX Master 3S      |     3
+# (3 rows)`
+        }
+      }
+    ],
+    summary: [
+      "Một lệnh `docker run ... postgres:18` là có database để học; bài tập trên trang chạy PostgreSQL thật trong trình duyệt nên không bắt buộc cài.",
+      "psql: câu SQL cần `;`, lệnh `\\d`, `\\dt`, `\\i`, `\\q` thì không.",
+      "Bốn bảng `customers`, `products`, `orders`, `order_items` dùng cho cả chương; chạy lại `shop.sql` để về trạng thái ban đầu.",
+      "Muốn có thứ tự thì phải viết `ORDER BY`."
+    ],
+    pitfalls: [
+      "Cổng 5432 đã có PostgreSQL khác trên máy: `docker run` báo `port is already allocated`, hoặc tệ hơn là ứng dụng nối nhầm vào bản cài sẵn và báo `password authentication failed`. Đổi sang `-p 5433:5432` và sửa cổng trong `DATABASE_URL`.",
+      "Đổi `POSTGRES_PASSWORD` rồi chạy lại container mà mật khẩu mới không ăn: biến này chỉ có tác dụng lúc thư mục dữ liệu còn trống. Xoá volume, hoặc đổi bằng `ALTER USER postgres PASSWORD ...`.",
+      "Gõ câu lệnh, bấm Enter, không thấy gì: dấu nhắc đang là `shop-#` vì thiếu `;`. Gõ `;` rồi Enter.",
+      "Chạy `shop.sql` vào database có dữ liệu thật: hai dòng đầu xoá sạch schema `public`. Nhìn tên database ở dấu nhắc trước khi chạy."
+    ],
+    quiz: [
+      {
+        q: "Bạn gõ `SELECT * FROM products` rồi Enter, psql không in gì và dấu nhắc đổi thành `shop-#`. Chuyện gì đang xảy ra?",
+        options: [
+          "Bảng `products` chưa có dòng nào để in ra màn hình",
+          "psql đang chờ phần còn lại vì chưa thấy dấu `;`",
+          "Câu lệnh đang chạy ngầm, chờ một lúc sẽ có kết quả",
+          "Kết nối đã đứt, phải thoát ra và mở lại psql"
+        ],
+        answer: 1,
+        explain: "Dấu nhắc `shop-#` nghĩa là câu lệnh chưa kết thúc. Bảng rỗng thì psql vẫn in tên cột và `(0 rows)`. Câu lệnh đang chạy thì không có dấu nhắc nào hiện ra."
+      },
+      {
+        q: "`docker logs shop-db` cho thấy database chạy bình thường, nhưng ứng dụng báo `password authentication failed for user \"postgres\"`. Máy bạn từng cài PostgreSQL bằng bộ cài. Kiểm tra gì trước?",
+        options: [
+          "Xem ứng dụng có đang nối vào bản PostgreSQL cài sẵn trên cổng 5432",
+          "Tăng thời gian chờ kết nối của ứng dụng lên 30 giây",
+          "Tạo lại bảng trong database vì schema có thể đã hỏng",
+          "Tắt mật khẩu của database để ứng dụng kết nối được"
+        ],
+        answer: 0,
+        explain: "Lỗi mật khẩu nghĩa là đã nối tới một PostgreSQL nào đó, chỉ là không đúng cái bạn nghĩ. Hai bản cùng dùng cổng 5432 là nguyên nhân hay gặp. Chờ lâu hơn hay tạo lại bảng không liên quan tới xác thực, còn tắt mật khẩu chỉ che vấn đề đi."
+      },
+      {
+        q: "Vì sao nên chạy file SQL với `-v ON_ERROR_STOP=1`?",
+        options: [
+          "Để psql tự sửa câu lệnh bị lỗi rồi chạy tiếp cho hết",
+          "Để cả file chạy trong một transaction và tự rollback",
+          "Để psql dừng ở lỗi đầu tiên và thoát với mã khác 0",
+          "Để psql bỏ qua những bảng đã tồn tại từ lần trước"
+        ],
+        answer: 2,
+        explain: "Mặc định psql in lỗi rồi chạy câu kế tiếp, nên script CI vẫn “xanh” dù thiếu bảng. ON_ERROR_STOP làm psql dừng và trả mã thoát 3. Nó không tạo transaction: muốn tất cả hoặc không gì thì thêm `--single-transaction`."
+      }
+    ]
+  },
+
+  "p04.m0.t6": {
+    sections: [
+      {
+        h: "INSERT và RETURNING",
+        p: [
+          "`INSERT INTO bảng (cột...) VALUES (giá trị...)` thêm dòng. Luôn ghi tên cột: thiếu tên cột thì hôm nào bảng có thêm cột mới, câu lệnh hỏng hoặc ghi lệch cột.",
+          "API tạo khách hàng cần trả về `id` vừa sinh. Đừng `SELECT max(id)`: người khác có thể vừa chèn thêm một dòng. `RETURNING` trả về chính những dòng câu lệnh vừa ghi, trong cùng một lượt đi về.",
+          "`INSERT ... SELECT` chèn kết quả của một truy vấn, dùng khi chép dữ liệu giữa hai bảng hoặc sinh dữ liệu mẫu."
+        ],
+        code: {
+          lang: "sql",
+          file: "insert.sql",
+          src: `INSERT INTO customers (full_name, email)
+VALUES ('Đỗ Minh Khoa', 'khoa@example.com')
+RETURNING id, created_at;
+
+-- Nhiều dòng trong một câu: nhanh hơn hẳn nhiều câu một dòng
+INSERT INTO products (name, price, stock) VALUES
+  ('Hub USB-C 7 cổng', 690000, 40),
+  ('Giá đỡ laptop nhôm', 320000, 60)
+RETURNING id, name;
+
+-- Chép từ truy vấn: lưu lại các đơn đã huỷ
+CREATE TABLE cancelled_orders AS SELECT * FROM orders WITH NO DATA;
+INSERT INTO cancelled_orders SELECT * FROM orders WHERE status = 'cancelled';`
+        }
+      },
+      {
+        h: "UPDATE và DELETE: WHERE quyết định tất cả",
+        p: [
+          "`UPDATE products SET price = 0` không có `WHERE` sửa mọi dòng, không hỏi lại. Tập thói quen: viết `SELECT` với đúng điều kiện đó trước, đếm số dòng, rồi mới đổi thành `UPDATE`. Khi sửa tay trên dữ liệu thật, bọc trong `BEGIN` để còn `ROLLBACK` được.",
+          "Vế phải của `SET` tính trên giá trị hiện tại của dòng: `stock = stock - 2` là phép trừ do database làm, không phải ứng dụng đọc ra, trừ, rồi ghi lại. Khác biệt này quyết định chuyện bán vượt kho ở phần Transaction.",
+          "Ví dụ thật: huỷ một đơn thì phải trả hàng về kho. `UPDATE ... FROM` lấy số lượng từ bảng khác. Ứng dụng đọc số dòng bị ảnh hưởng (`UPDATE 1`, hoặc `rowCount` trong driver `pg`): bằng 0 nghĩa là không dòng nào khớp, API nên trả 404 hoặc 409 chứ không phải 200."
+        ],
+        code: {
+          lang: "sql",
+          file: "update_delete.sql",
+          src: `BEGIN;
+SELECT id, status FROM orders WHERE id = 6 AND status = 'pending';  -- xem trước: 1 dòng
+
+UPDATE orders SET status = 'cancelled'
+WHERE id = 6 AND status = 'pending'   -- đơn đã trả tiền thì không khớp, 0 dòng
+RETURNING id, status;
+
+-- Trả hàng của đơn 6 về kho
+UPDATE products p
+SET stock = p.stock + oi.qty
+FROM order_items oi
+WHERE oi.order_id = 6 AND oi.product_id = p.id
+RETURNING p.id, p.stock;
+COMMIT;
+
+-- Xoá khách chưa từng có đơn. Khách đang có đơn thì khoá ngoại chặn lại
+DELETE FROM customers c
+WHERE NOT EXISTS (SELECT 1 FROM orders o WHERE o.customer_id = c.id)
+RETURNING c.id, c.email;`
+        }
+      },
+      {
+        h: "Upsert: có thì sửa, chưa có thì thêm",
+        p: [
+          "Đồng bộ khách hàng từ file CSV của phòng kinh doanh mỗi đêm: khách mới thì thêm, khách cũ thì cập nhật tên. Viết `SELECT` rồi `if` rồi `INSERT` sẽ lỗi khi hai tiến trình cùng chạy. `INSERT ... ON CONFLICT` làm cả hai việc trong một câu nguyên tử.",
+          "Trong ngoặc của `ON CONFLICT (email)` phải là cột có ràng buộc UNIQUE hoặc PRIMARY KEY. `EXCLUDED` là dòng bạn vừa định chèn. Thêm `WHERE` ở cuối để không ghi lại những dòng không đổi gì: mỗi lần ghi thừa vẫn tạo ra một phiên bản dòng mới trên đĩa."
+        ],
+        list: [
+          "`DO UPDATE SET ... = EXCLUDED...`: đã có thì cập nhật. `RETURNING` trả cả dòng chèn lẫn dòng sửa.",
+          "`DO NOTHING`: đã có thì bỏ qua. Dòng bị bỏ qua không xuất hiện trong `RETURNING`."
+        ],
+        code: {
+          lang: "sql",
+          file: "upsert.sql",
+          src: `INSERT INTO customers (full_name, email) VALUES
+  ('Nguyễn Văn An (VIP)', 'an@example.com'),   -- đã có: sửa tên
+  ('Hồ Bảo Ngọc', 'ngoc@example.com')          -- chưa có: thêm mới
+ON CONFLICT (email) DO UPDATE
+SET full_name = EXCLUDED.full_name
+WHERE customers.full_name IS DISTINCT FROM EXCLUDED.full_name
+RETURNING id, full_name;
+
+-- Cột không có UNIQUE thì không upsert được
+INSERT INTO products (name, price) VALUES ('Loa Bluetooth JBL Go 4', 990000)
+ON CONFLICT (name) DO NOTHING;  -- LỖI 42P10: không có ràng buộc UNIQUE nào khớp`
+        }
+      }
+    ],
+    summary: [
+      "`RETURNING` trả về dòng vừa ghi, khỏi cần `SELECT max(id)`.",
+      "`UPDATE`/`DELETE` thiếu `WHERE` là sửa hoặc xoá cả bảng; chạy `SELECT` cùng điều kiện trước.",
+      "Số dòng bị ảnh hưởng là kết quả cần kiểm tra trong code: 0 dòng thường là 404 hoặc 409.",
+      "`INSERT ... ON CONFLICT (cột unique) DO UPDATE SET x = EXCLUDED.x` là upsert nguyên tử."
+    ],
+    pitfalls: [
+      "Chạy `DELETE FROM orders` và quên bôi đen dòng `WHERE` trong công cụ GUI: mất cả bảng. Dấu hiệu là con số trả về (`DELETE 200000`) lớn hơn nhiều so với bạn nghĩ. Có `BEGIN` ở trước thì còn `ROLLBACK` được.",
+      "Không kiểm tra `rowCount` sau `UPDATE`: API trả 200 “đã cập nhật” cho một id không tồn tại.",
+      "`ON CONFLICT DO NOTHING RETURNING id` rồi đọc `rows[0].id`: dòng đã tồn tại thì `rows` rỗng và code lỗi `Cannot read properties of undefined`. Phải `SELECT` lại, hoặc dùng `DO UPDATE`.",
+      "Một câu `ON CONFLICT DO UPDATE` có hai dòng trùng khoá trong chính dữ liệu đưa vào: PostgreSQL báo `cannot affect row a second time` (21000). Lọc trùng trước khi chèn."
+    ],
+    quiz: [
+      {
+        q: "API tạo đơn cần trả về mã đơn vừa tạo. Cách nào đúng khi có nhiều người đặt cùng lúc?",
+        options: [
+          "`INSERT` xong chạy `SELECT max(id) FROM orders`",
+          "`INSERT INTO orders (...) VALUES (...) RETURNING id`",
+          "Đếm số dòng của bảng rồi cộng thêm một",
+          "Đọc `id` lớn nhất trước, tự cộng một rồi `INSERT`"
+        ],
+        answer: 1,
+        explain: "RETURNING lấy đúng dòng của câu lệnh đó. `max(id)` có thể là đơn của người khác vừa chèn xen vào, còn tự tính id trước thì hai request sẽ tính ra cùng một số."
+      },
+      {
+        q: "`UPDATE orders SET status = 'cancelled' WHERE id = 5 AND status = 'pending'` chạy không lỗi và báo `UPDATE 0`. API nên hiểu thế nào?",
+        options: [
+          "Huỷ thành công, vì PostgreSQL không báo lỗi gì",
+          "Database quá tải, cần chạy lại y nguyên câu lệnh",
+          "Không có đơn 5 đang chờ: báo 404 hoặc 409 cho client",
+          "Cột `status` thiếu index nên câu lệnh không tìm ra dòng"
+        ],
+        answer: 2,
+        explain: "Không lỗi chỉ có nghĩa câu lệnh hợp lệ. 0 dòng nghĩa là đơn không tồn tại hoặc đã sang trạng thái khác. Chạy lại vẫn 0 dòng, và index chỉ ảnh hưởng tốc độ chứ không làm mất kết quả."
+      },
+      {
+        q: "Job nhập khách hàng mỗi đêm chạy hai lần thì lỗi `23505` ở lần hai. Sửa thế nào cho chạy bao nhiêu lần cũng được và vẫn cập nhật tên mới?",
+        options: [
+          "Xoá hết bảng `customers` trước mỗi lần nhập dữ liệu",
+          "Bỏ ràng buộc UNIQUE trên email để không còn lỗi",
+          "Bắt lỗi `23505` rồi bỏ qua, chuyển sang dòng tiếp theo",
+          "Dùng `ON CONFLICT (email) DO UPDATE SET full_name = EXCLUDED.full_name`"
+        ],
+        answer: 3,
+        explain: "Upsert xử lý được cả khách mới lẫn khách cũ. Xoá bảng bị khoá ngoại của `orders` chặn. Bỏ UNIQUE sinh khách trùng. Bắt lỗi rồi bỏ qua thì tên mới không bao giờ được cập nhật."
       }
     ]
   },
@@ -558,27 +1005,41 @@ EXECUTE FUNCTION set_updated_at();`
         h: "ERD: vẽ trước khi tạo bảng",
         p: [
           "ERD (Entity Relationship Diagram) mô tả các thực thể (User, Order, Product), thuộc tính của chúng và quan hệ giữa chúng. Vẽ ERD trước khi code giúp cả đội thống nhất nghiệp vụ: một đơn có nhiều sản phẩm không? Một sản phẩm thuộc nhiều danh mục không?",
-          "Công cụ như dbdiagram.io, draw.io hoặc Mermaid `erDiagram` đều đủ dùng. Quan trọng là ghi rõ bản số (cardinality) ở mỗi đầu quan hệ và cột nào là khoá ngoại."
-        ]
+          "Công cụ như dbdiagram.io, draw.io hoặc Mermaid `erDiagram` đều đủ dùng. Ghi rõ bản số (cardinality) ở mỗi đầu quan hệ và cột nào là khoá ngoại. Đọc sơ đồ dưới: một khách có 0 hoặc nhiều đơn (`||--o{`), một đơn có ít nhất một dòng hàng (`||--|{`)."
+        ],
+        code: {
+          lang: "text",
+          file: "shop.mmd",
+          src: `erDiagram
+  customers ||--o{ orders      : "đặt"
+  orders    ||--|{ order_items : "gồm"
+  products  ||--o{ order_items : "được bán trong"
+  customers { bigint id PK
+              text email UK }
+  orders    { bigint id PK
+              bigint customer_id FK
+              text status
+              numeric total }`
+        }
       },
       {
         h: "Ba kiểu quan hệ và cách hiện thực",
+        p: [
+          "Mẹo: nếu bảng trung gian bắt đầu có nhiều thuộc tính và nghiệp vụ riêng, hãy coi nó là một thực thể thật (ví dụ `enrollments` giữa students và courses)."
+        ],
         list: [
           "1-1: một user có đúng một profile. Hiện thực bằng FK kèm UNIQUE ở bảng phụ, hoặc dùng chung khoá chính. Thường tách bảng khi phần phụ ít dùng hoặc nhạy cảm.",
           "1-n: một customer có nhiều order. FK đặt ở phía \"nhiều\" (`orders.customer_id`).",
-          "n-n: một bài viết có nhiều tag, một tag gắn nhiều bài. Cần bảng trung gian `post_tags(post_id, tag_id)` với khoá chính ghép. Bảng trung gian có thể mang thêm dữ liệu, như `order_items` có `quantity` và `unit_price`."
-        ],
-        p: [
-          "Mẹo: nếu bảng trung gian bắt đầu có nhiều thuộc tính và nghiệp vụ riêng, hãy coi nó là một thực thể thật (ví dụ `enrollments` giữa students và courses)."
+          "n-n: một sản phẩm có nhiều tag, một tag gắn nhiều sản phẩm. Cần bảng trung gian `product_tags(product_id, tag_id)` với khoá chính ghép. Bảng trung gian có thể mang thêm dữ liệu: `order_items` chính là bảng trung gian giữa `orders` và `products`, có thêm `qty` và `price`."
         ],
         code: {
           lang: "sql",
           file: "relations.sql",
-          src: `-- 1-1
-CREATE TABLE user_profiles (
-  user_id    bigint PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
-  avatar_url text,
-  bio        text
+          src: `-- 1-1: mỗi khách nhiều nhất một hồ sơ
+CREATE TABLE customer_profiles (
+  customer_id bigint PRIMARY KEY REFERENCES customers(id) ON DELETE CASCADE,
+  avatar_url  text,
+  birthday    date
 );
 
 -- n-n qua bảng trung gian
@@ -586,32 +1047,38 @@ CREATE TABLE tags (
   id   bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   name text NOT NULL UNIQUE
 );
-CREATE TABLE post_tags (
-  post_id bigint NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
-  tag_id  bigint NOT NULL REFERENCES tags(id)  ON DELETE CASCADE,
-  PRIMARY KEY (post_id, tag_id)
+CREATE TABLE product_tags (
+  product_id bigint NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+  tag_id     bigint NOT NULL REFERENCES tags(id)     ON DELETE CASCADE,
+  PRIMARY KEY (product_id, tag_id)
 );
--- PK (post_id, tag_id) đã phục vụ truy vấn theo post; thêm index cho chiều ngược lại
-CREATE INDEX post_tags_tag_id_idx ON post_tags (tag_id);`
+-- PK (product_id, tag_id) phục vụ câu hỏi "sản phẩm này có tag gì"; thêm index cho chiều ngược lại
+CREATE INDEX product_tags_tag_id_idx ON product_tags (tag_id);`
         }
       },
       {
         h: "Soft delete và audit columns",
         p: [
           "Soft delete nghĩa là không xoá dòng mà đánh dấu `deleted_at`. Lợi ích: khôi phục được, giữ lịch sử cho báo cáo. Cái giá: mọi truy vấn phải nhớ lọc `deleted_at IS NULL`, và UNIQUE phải chuyển thành partial unique index để email của user đã xoá không chặn người đăng ký mới.",
-          "Audit columns (`created_at`, `updated_at`, `created_by`, `updated_by`) nên có ở hầu hết bảng nghiệp vụ. Chúng rẻ và cực kỳ hữu ích khi điều tra sự cố. Với yêu cầu lịch sử đầy đủ (ai đổi gì, lúc nào), hãy dùng bảng audit log riêng."
+          "Audit columns (`created_at`, `updated_at`, `created_by`, `updated_by`) nên có ở hầu hết bảng nghiệp vụ: khi có người hỏi “ai đổi giá sản phẩm này đêm qua”, đó là chỗ nhìn đầu tiên. Cần lịch sử đầy đủ (ai đổi gì, lúc nào) thì dùng bảng audit log riêng."
         ],
         code: {
           lang: "sql",
           file: "soft_delete.sql",
-          src: `ALTER TABLE users ADD COLUMN deleted_at timestamptz;
+          src: `ALTER TABLE customers ADD COLUMN deleted_at timestamptz;
 
--- Email chỉ cần duy nhất trong các user chưa bị xoá
-ALTER TABLE users DROP CONSTRAINT users_email_key;
-CREATE UNIQUE INDEX users_email_active_key ON users (email) WHERE deleted_at IS NULL;
+-- Email chỉ cần duy nhất trong các khách chưa bị xoá.
+-- Tạo index mới TRƯỚC, bỏ constraint cũ SAU: làm ngược lại thì giữa hai lệnh
+-- không có gì chặn email trùng, và chỉ một dòng trùng chen vào là không tạo được index nữa.
+CREATE UNIQUE INDEX customers_email_active_key ON customers (email) WHERE deleted_at IS NULL;
+ALTER TABLE customers DROP CONSTRAINT customers_email_key;
 
--- Soft delete
-UPDATE users SET deleted_at = now() WHERE id = 42;`
+-- Xoá mềm rồi đăng ký lại cùng email: chạy được
+UPDATE customers SET deleted_at = now() WHERE id = 5;
+INSERT INTO customers (full_name, email) VALUES ('Vũ Thu Hà', 'ha@example.com');
+-- Email của khách đang hoạt động thì vẫn bị chặn
+INSERT INTO customers (full_name, email) VALUES ('Người khác', 'an@example.com');
+-- LỖI 23505`
         }
       }
     ],
@@ -628,37 +1095,32 @@ UPDATE users SET deleted_at = now() WHERE id = 42;`
     ],
     quiz: [
       {
-        q: "Quan hệ giữa students và courses (một học viên học nhiều khoá, một khoá có nhiều học viên) nên hiện thực thế nào?",
+        q: "Một học viên học nhiều khoá, một khoá có nhiều học viên, và cần lưu ngày đăng ký của từng lượt học. Thiết kế nào đúng?",
         options: [
-          "Thêm cột course_id vào students",
-          "Thêm cột student_ids kiểu text vào courses",
-          "Gộp hai bảng thành một",
-          "Tạo bảng trung gian enrollments(student_id, course_id)"
+          "Thêm cột `course_id` và `enrolled_at` vào bảng `students`",
+          "Thêm cột `student_ids` kiểu mảng vào bảng `courses`",
+          "Bảng `enrollments(student_id, course_id, enrolled_at)`",
+          "Bảng `student_courses` với một dòng cho mỗi học viên"
         ],
-        answer: 3,
-        explain: "Đây là quan hệ n-n nên cần bảng trung gian, có thể kèm thuộc tính như ngày đăng ký, tiến độ. Một cột course_id chỉ cho mỗi học viên một khoá; chuỗi ID mất toàn vẹn dữ liệu."
+        answer: 2,
+        explain: "Quan hệ n-n cần bảng trung gian, mỗi dòng là một lượt đăng ký nên có chỗ đặt `enrolled_at`. Cột `course_id` ở students chỉ cho mỗi người một khoá. Mảng id không có khoá ngoại nên trỏ tới học viên đã xoá mà không ai biết."
       },
       {
-        q: "Khi dùng soft delete, vì sao nên đổi UNIQUE(email) thành partial unique index `WHERE deleted_at IS NULL`?",
+        q: "Khách xoá mềm tài khoản rồi đăng ký lại bằng email cũ thì nhận lỗi “email đã tồn tại”. Sửa thế nào?",
         options: [
-          "Để user đã xoá mềm không chặn đăng ký lại email đó",
-          "Để INSERT không phải cập nhật index email",
-          "Vì Postgres không hỗ trợ UNIQUE trên cột text",
-          "Để cột email được phép chứa nhiều giá trị NULL"
+          "Đổi UNIQUE thành unique index có `WHERE deleted_at IS NULL`",
+          "Bỏ UNIQUE và chỉ kiểm tra email trùng ở code ứng dụng",
+          "Thêm chữ `_deleted` vào email của dòng mới đăng ký",
+          "Xoá hẳn mọi dòng cũ trùng email trước khi `INSERT`"
         ],
         answer: 0,
-        explain: "Dòng xoá mềm vẫn nằm trong bảng; UNIQUE thường sẽ coi email đó đã bị dùng. Partial index chỉ áp dụng cho dòng còn hoạt động."
+        explain: "Dòng xoá mềm vẫn nằm trong bảng nên UNIQUE thường vẫn tính nó. Index có điều kiện chỉ áp cho khách đang hoạt động. Kiểm tra ở code thì hai request đồng thời lọt qua. Xoá hẳn dòng cũ thì mất lịch sử, và bị khoá ngoại của đơn hàng chặn."
       },
       {
-        q: "Với quan hệ 1-n giữa customers và orders, khoá ngoại nằm ở đâu?",
-        options: [
-          "customers.order_id",
-          "orders.customer_id",
-          "Cả hai bảng",
-          "Bảng trung gian customer_orders"
-        ],
+        q: "Màn hình chi tiết khách cần “mọi đơn của khách này”. Khoá ngoại của quan hệ khách và đơn đặt ở đâu?",
+        options: ["`customers.order_id`", "`orders.customer_id`", "Đặt ở cả hai bảng", "Bảng `customer_orders`"],
         answer: 1,
-        explain: "FK đặt ở phía \"nhiều\": mỗi order trỏ về một customer. Đặt ở customers chỉ cho mỗi khách một đơn; bảng trung gian chỉ cần cho n-n."
+        explain: "FK nằm ở phía “nhiều”: mỗi đơn trỏ về một khách. Đặt ở customers thì mỗi khách chỉ có một đơn. Đặt cả hai bên thì có hai nguồn sự thật có thể mâu thuẫn. Bảng trung gian chỉ cần cho quan hệ n-n."
       }
     ]
   },
@@ -678,39 +1140,45 @@ UPDATE users SET deleted_at = now() WHERE id = 42;`
       },
       {
         h: "1NF, 2NF, 3NF, BCNF bằng ví dụ",
-        list: [
-          "1NF: mỗi ô chứa một giá trị nguyên tố, không có nhóm lặp. Cột `phones = '090..., 091...'` vi phạm 1NF; tách ra bảng `user_phones`.",
-          "2NF: đạt 1NF và mọi cột không khoá phụ thuộc vào toàn bộ khoá chính, không chỉ một phần. Trong `order_items(order_id, product_id, quantity, product_name)`, `product_name` chỉ phụ thuộc `product_id` nên phải chuyển về bảng `products`.",
-          "3NF: đạt 2NF và không có phụ thuộc bắc cầu. Trong `employees(id, department_id, department_name)`, `department_name` phụ thuộc `department_id` chứ không phải `id`, nên tách bảng `departments`.",
-          "BCNF: mọi phụ thuộc hàm X → Y đều có X là siêu khoá. Chặt hơn 3NF một chút; thực tế hiếm khi khác biệt."
-        ],
         p: [
           "Với hầu hết hệ thống OLTP (giao dịch), đạt 3NF là mục tiêu mặc định hợp lý."
+        ],
+        list: [
+          "1NF: mỗi ô chứa một giá trị nguyên tố, không có nhóm lặp. Cột `phones = '090..., 091...'` vi phạm 1NF; tách ra bảng `user_phones`.",
+          "2NF: đạt 1NF và mọi cột không khoá phụ thuộc vào toàn bộ khoá chính, không chỉ một phần. Trong `order_items(order_id, product_id, qty, product_name)`, `product_name` chỉ phụ thuộc `product_id` nên phải để ở bảng `products`.",
+          "3NF: đạt 2NF và không có phụ thuộc bắc cầu. Trong `employees(id, department_id, department_name)`, `department_name` phụ thuộc `department_id` chứ không phải `id`, nên tách bảng `departments`.",
+          "BCNF: mọi phụ thuộc hàm X → Y đều có X là siêu khoá. Chặt hơn 3NF một chút; thực tế hiếm khi khác biệt."
         ]
       },
       {
         h: "Phi chuẩn hoá có chủ đích",
         p: [
           "Chuẩn hoá tối đa có thể làm màn hình danh sách phải JOIN 6 bảng. Phi chuẩn hoá (denormalization) là cố ý lưu trùng dữ liệu để đọc nhanh hơn, và bạn chấp nhận trách nhiệm đồng bộ nó.",
-          "Có một trường hợp phi chuẩn hoá là bắt buộc về nghiệp vụ: `order_items.unit_price` phải lưu giá tại thời điểm mua, vì giá sản phẩm sẽ thay đổi sau này. Đây là \"ảnh chụp lịch sử\", không phải dữ liệu trùng.",
-          "Các dạng phổ biến khác: cột đếm `posts.comment_count`, cột tổng `orders.total_amount`, materialized view cho báo cáo, hoặc bản đọc trong Elasticsearch. Hãy đo trước, phi chuẩn hoá sau, và luôn có cách tính lại từ nguồn chuẩn."
+          "Có một trường hợp trông như lưu trùng nhưng bắt buộc: `order_items.price` giữ giá tại thời điểm mua, vì `products.price` sẽ đổi. Đó là hai sự thật khác nhau, không phải dữ liệu trùng.",
+          "Các dạng phi chuẩn hoá phổ biến: cột đếm `customers.order_count`, cột tổng `orders.total`, materialized view cho báo cáo, bản đọc trong Elasticsearch. Đo trước, phi chuẩn hoá sau, và luôn có câu lệnh tính lại từ nguồn chuẩn."
         ],
         code: {
           lang: "sql",
           file: "denormalize.sql",
-          src: `ALTER TABLE posts ADD COLUMN comment_count int NOT NULL DEFAULT 0;
+          src: `ALTER TABLE customers ADD COLUMN order_count int NOT NULL DEFAULT 0;
 
--- Cập nhật đếm trong cùng transaction với việc thêm comment
+-- Cập nhật bộ đếm trong cùng transaction với việc thêm đơn
 BEGIN;
-INSERT INTO comments (post_id, user_id, body) VALUES (10, 42, 'Bài hay!');
-UPDATE posts SET comment_count = comment_count + 1 WHERE id = 10;
+INSERT INTO orders (customer_id, total) VALUES (2, 490000);
+UPDATE customers SET order_count = order_count + 1 WHERE id = 2;
 COMMIT;
 
--- Job đối soát định kỳ: tính lại từ nguồn chuẩn
-UPDATE posts p
-SET comment_count = sub.cnt
-FROM (SELECT post_id, COUNT(*) AS cnt FROM comments GROUP BY post_id) sub
-WHERE sub.post_id = p.id AND p.comment_count <> sub.cnt;`
+-- Job đối soát: tính lại từ nguồn chuẩn, chỉ ghi những dòng bị lệch.
+-- LEFT JOIN từ customers để khách KHÔNG còn đơn nào cũng có mặt và về được 0
+UPDATE customers c
+SET order_count = s.n
+FROM (
+  SELECT c2.id, COUNT(o.id) AS n
+  FROM customers c2 LEFT JOIN orders o ON o.customer_id = c2.id
+  GROUP BY c2.id
+) s
+WHERE s.id = c.id AND c.order_count <> s.n
+RETURNING c.id, c.order_count;`
         }
       }
     ],
@@ -721,38 +1189,44 @@ WHERE sub.post_id = p.id AND p.comment_count <> sub.cnt;`
       "Giá tại thời điểm mua là dữ liệu lịch sử cần lưu lại, không phải trùng lặp thừa."
     ],
     pitfalls: [
-      "Tham chiếu `products.price` hiện tại khi in lại hoá đơn cũ, số tiền bị sai. Lưu `unit_price` vào `order_items`.",
+      "In lại hoá đơn cũ bằng `products.price` hiện tại: tổng tiền trên hoá đơn không khớp số khách đã trả. Lưu giá lúc mua vào `order_items.price`.",
       "Phi chuẩn hoá khi chưa đo, sinh ra bug đồng bộ mà không tăng tốc bao nhiêu. Hãy dùng EXPLAIN ANALYZE và index trước.",
-      "Cập nhật cột đếm ngoài transaction với thao tác chính, số liệu lệch dần. Hãy làm trong cùng transaction và có job đối soát."
+      "Cập nhật cột đếm ngoài transaction với thao tác chính, số liệu lệch dần. Hãy làm trong cùng transaction và có job đối soát.",
+      "Job đối soát viết `FROM (SELECT customer_id, COUNT(*) FROM orders GROUP BY customer_id)`: khách không còn đơn nào không có mặt trong subquery, nên bộ đếm của họ đứng mãi ở số cũ. Phải đi từ bảng cha bằng `LEFT JOIN`."
     ],
     quiz: [
       {
-        q: "Bảng `employees(id, department_id, department_name)` vi phạm dạng chuẩn nào?",
-        options: ["1NF", "Không vi phạm dạng chuẩn nào", "3NF", "Chỉ vi phạm BCNF"],
+        q: "Bảng `employees(id, department_id, department_name)`: phòng “Kho” đổi tên thành “Kho vận”, phải sửa 40 dòng và sót 2 dòng. Bảng vi phạm dạng chuẩn nào?",
+        options: [
+          "1NF, vì có hai cột nói về phòng ban",
+          "2NF, vì phụ thuộc một phần khoá chính",
+          "3NF, vì tên phòng phụ thuộc mã phòng",
+          "Không vi phạm, chỉ là quên sửa hai dòng"
+        ],
         answer: 2,
-        explain: "department_name phụ thuộc vào department_id, không trực tiếp vào khoá id, nên có phụ thuộc bắc cầu vi phạm 3NF. Mỗi ô vẫn nguyên tố nên không vi phạm 1NF."
+        explain: "`department_name` phụ thuộc `department_id` chứ không trực tiếp vào `id`: phụ thuộc bắc cầu, vi phạm 3NF. Khoá chính chỉ có một cột nên không thể vi phạm 2NF. Tách bảng `departments` thì đổi tên chỉ sửa một dòng."
       },
       {
-        q: "Vì sao nên lưu `unit_price` trong `order_items` dù đã có `products.price`?",
+        q: "Đồng nghiệp muốn bỏ cột `order_items.price` vì “đã có `products.price`, lưu hai nơi là trùng”. Trả lời thế nào?",
         options: [
-          "Để truy vấn đơn hàng khỏi phải JOIN bảng products",
-          "Để tiết kiệm dung lượng lưu trữ của bảng products",
-          "Vì Postgres không cho JOIN order_items với products",
-          "Vì đơn hàng phải giữ giá tại thời điểm mua"
+          "Đúng, bỏ đi rồi JOIN sang products khi cần",
+          "Đúng, nhưng giữ lại một index để JOIN nhanh",
+          "Sai, vì JOIN với products chậm hơn đọc thẳng cột",
+          "Sai, vì đơn cũ phải giữ đúng giá lúc khách mua"
         ],
         answer: 3,
-        explain: "Đơn hàng là bản ghi lịch sử; giá lúc mua là một sự thật khác với giá hiện tại. Bớt một JOIN chỉ là tác dụng phụ, không phải lý do; lưu thêm cột tốn dung lượng hơn, và Postgres JOIN hai bảng này bình thường."
+        explain: "Giá lúc mua và giá hiện tại là hai sự thật khác nhau. Bỏ cột đi thì ngày mai đổi giá, mọi hoá đơn cũ đổi theo. Bớt được một JOIN chỉ là tác dụng phụ, không phải lý do."
       },
       {
-        q: "Delete anomaly là gì?",
+        q: "Shop chỉ lưu tên và giá sản phẩm ngay trong bảng dòng đơn hàng. Huỷ và xoá đơn duy nhất có “Loa JBL Go 4” thì mất gì?",
         options: [
-          "Xoá một dòng làm mất luôn một sự thật khác chỉ lưu ở đó",
-          "Không xoá được dòng cha vì còn dòng con tham chiếu",
-          "Xoá nhiều dòng làm index bị hỏng, phải REINDEX",
-          "Lệnh DELETE chạy chậm vì phải quét cả bảng"
+          "Mất luôn thông tin sản phẩm, vì nó chỉ nằm ở dòng vừa xoá",
+          "Không mất gì, vì sản phẩm được tạo lại ở đơn hàng kế tiếp",
+          "Mất khoá ngoại, nên các đơn hàng khác cũng không đọc được",
+          "Mất index của bảng, nên phải chạy REINDEX sau khi xoá"
         ],
         answer: 0,
-        explain: "Nếu thông tin sản phẩm chỉ nằm trong bảng đơn hàng, xoá đơn cuối cùng cũng xoá mất sản phẩm. Chuẩn hoá tách sản phẩm ra bảng riêng để tránh điều này."
+        explain: "Đây là delete anomaly: xoá một sự thật (đơn hàng) kéo mất một sự thật khác (sản phẩm). Tách bảng `products` thì xoá đơn không đụng tới danh mục hàng."
       }
     ]
   },
@@ -768,37 +1242,41 @@ WHERE sub.post_id = p.id AND p.comment_count <> sub.cnt;`
         p: [
           "Không có index, Postgres phải đọc từng dòng của bảng (Seq Scan) để tìm dữ liệu. Index giống mục lục sách: một cấu trúc riêng lưu giá trị cột đã sắp xếp kèm vị trí dòng, giúp tìm nhanh mà không đọc hết bảng.",
           "Loại mặc định là B-tree: cây cân bằng hỗ trợ `=`, `<`, `>`, `BETWEEN`, `ORDER BY` và `LIKE 'abc%'` (tiền tố, với collation phù hợp hoặc operator class `text_pattern_ops`). Độ phức tạp tìm kiếm là O(log n), nên bảng 100 triệu dòng vẫn chỉ cần vài lần đọc trang.",
-          "Cái giá: mỗi `INSERT`/`UPDATE`/`DELETE` phải cập nhật mọi index liên quan, và index chiếm dung lượng. Bảng có 10 index sẽ ghi chậm hơn rõ rệt. Chỉ tạo index cho truy vấn thật sự cần."
+          "Cái giá: `INSERT` phải ghi vào mọi index của bảng, `UPDATE` cột có index cũng vậy. Đo thử trên bảng 6 index: chèn 1.000 dòng sinh 8.000 bản ghi WAL thay vì 2.000. `UPDATE` cột không có index thường rẻ hơn (HOT update, không đụng index), còn `DELETE` chỉ đánh dấu dòng và để `VACUUM` dọn index sau. Mỗi index phải có một truy vấn thật cần tới nó."
         ]
       },
       {
         h: "Composite, partial và covering index",
+        p: [
+          "Ví dụ: màn hình “đơn hàng của tôi” lọc theo `customer_id` và sắp xếp `created_at DESC`. Index `(customer_id, created_at DESC)` phục vụ cả lọc lẫn sắp xếp, không cần bước sort riêng. Hình dung danh bạ sắp theo họ rồi mới tới tên: tìm theo họ thì nhanh, chỉ biết tên thì phải lật cả cuốn."
+        ],
         list: [
           "Composite `(a, b)`: dùng tốt cho điều kiện trên `a`, hoặc `a` và `b`, nhưng thường kém hiệu quả khi chỉ lọc `b` (PostgreSQL 18 có thêm skip scan giúp trường hợp này khi cột `a` có ít giá trị khác nhau, nhưng đừng dựa vào nó). Quy tắc: cột lọc bằng `=` đặt trước, cột lọc khoảng hoặc sắp xếp đặt sau.",
           "Partial: chỉ index một phần dòng thỏa `WHERE`. Ví dụ chỉ index đơn `pending` vì truy vấn chỉ quan tâm đến chúng; index nhỏ và nhanh hơn nhiều.",
           "Covering với `INCLUDE`: thêm cột vào lá của index để truy vấn lấy được dữ liệu ngay từ index (Index Only Scan) mà không phải đọc bảng.",
           "Expression index: index trên biểu thức, như `lower(email)`, để truy vấn `WHERE lower(email) = ...` dùng được index."
         ],
-        p: [
-          "Ví dụ: màn hình \"đơn hàng của tôi\" lọc theo `user_id` và sắp xếp `created_at DESC`. Index `(user_id, created_at DESC)` phục vụ cả lọc lẫn sắp xếp, không cần bước sort riêng."
-        ],
         code: {
           lang: "sql",
           file: "indexes.sql",
-          src: `-- Lọc theo user, sắp xếp mới nhất
-CREATE INDEX orders_user_created_idx ON orders (user_id, created_at DESC);
+          src: `-- Lọc theo khách, sắp xếp mới nhất
+CREATE INDEX orders_customer_created_idx ON orders (customer_id, created_at DESC);
 
 -- Chỉ index đơn đang chờ xử lý
 CREATE INDEX orders_pending_idx ON orders (created_at) WHERE status = 'pending';
 
--- Covering: lấy status, total_amount ngay từ index
-CREATE INDEX orders_user_cover_idx ON orders (user_id) INCLUDE (status, total_amount);
+-- Covering: lấy status, total ngay từ index
+CREATE INDEX orders_customer_cover_idx ON orders (customer_id) INCLUDE (status, total);
 
 -- Tìm email không phân biệt hoa thường
-CREATE UNIQUE INDEX users_email_lower_idx ON users (lower(email));
+CREATE UNIQUE INDEX customers_email_lower_idx ON customers (lower(email));
 
--- Tạo index trên bảng lớn đang chạy production mà không khoá ghi
-CREATE INDEX CONCURRENTLY orders_status_idx ON orders (status);`
+-- Bảng lớn đang chạy production: tạo mà không chặn ghi
+CREATE INDEX CONCURRENTLY orders_created_idx ON orders (created_at);
+
+-- Lệnh CONCURRENTLY hỏng giữa chừng để lại index INVALID. Luôn kiểm tra:
+SELECT indexrelid::regclass AS index_hong FROM pg_index WHERE NOT indisvalid;
+-- Có dòng nào thì: DROP INDEX CONCURRENTLY <tên>; rồi tạo lại`
         }
       },
       {
@@ -810,11 +1288,16 @@ CREATE INDEX CONCURRENTLY orders_status_idx ON orders (status);`
         code: {
           lang: "sql",
           file: "gin.sql",
-          src: `CREATE INDEX products_tags_gin ON products USING gin (tags);
+          src: `ALTER TABLE products
+  ADD COLUMN tags       text[] NOT NULL DEFAULT '{}',
+  ADD COLUMN attributes jsonb  NOT NULL DEFAULT '{}';
+
+CREATE INDEX products_tags_gin ON products USING gin (tags);
 SELECT id, name FROM products WHERE tags @> ARRAY['bluetooth'];
 
 -- jsonb_path_ops: nhỏ hơn, chỉ hỗ trợ @> và các toán tử jsonpath
-CREATE INDEX products_attr_path_gin ON products USING gin (attributes jsonb_path_ops);`
+CREATE INDEX products_attr_path_gin ON products USING gin (attributes jsonb_path_ops);
+SELECT id, name FROM products WHERE attributes @> '{"color": "black"}';`
         }
       }
     ],
@@ -825,38 +1308,44 @@ CREATE INDEX products_attr_path_gin ON products USING gin (attributes jsonb_path
       "GIN dành cho jsonb, mảng và full-text; dùng `CREATE INDEX CONCURRENTLY` trên production."
     ],
     pitfalls: [
-      "Viết `WHERE lower(email) = $1` nhưng chỉ có index trên `email`, planner không dùng được index. Tạo expression index hoặc chuẩn hoá dữ liệu khi lưu.",
-      "Tạo index `(created_at, user_id)` cho truy vấn lọc `user_id = ?`, index gần như vô dụng. Đặt cột lọc bằng lên trước.",
-      "Chạy `CREATE INDEX` thường trên bảng lớn ở production, chặn mọi lệnh ghi trong nhiều phút. Dùng `CONCURRENTLY` (không chạy được trong transaction block)."
+      "Viết `WHERE lower(email) = $1` nhưng chỉ có index trên `email`: planner không dùng được, đăng nhập chậm dần theo số khách. Tạo expression index, hoặc đổi về chữ thường ngay khi lưu. Lỗi cùng họ: `created_at::date = ...`, `customer_id::text = ...`.",
+      "Tạo index `(created_at, customer_id)` cho truy vấn lọc `customer_id = ?`: EXPLAIN vẫn ghi “Index Scan” nên tưởng đã xong, nhưng số trang đọc vẫn gấp nhiều lần. Đặt cột lọc bằng lên trước.",
+      "Chạy `CREATE INDEX` thường trên bảng lớn ở production, chặn mọi lệnh ghi trong nhiều phút. Dùng `CONCURRENTLY` (không chạy được trong transaction block).",
+      "`CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS` thất bại vì có dữ liệu trùng, chạy lại thì báo thành công. Thật ra nó thấy tên index đã tồn tại nên bỏ qua, còn index đó đang INVALID và không chặn gì cả. Kiểm tra `pg_index.indisvalid`."
     ],
     quiz: [
       {
-        q: "Có index `(user_id, created_at)`. Truy vấn nào tận dụng index kém nhất?",
+        q: "Bảng `orders` có index `(customer_id, created_at)`, 200.000 dòng của 2.000 khách. Truy vấn nào hầu như không nhờ được index này?",
         options: [
-          "WHERE user_id = 5",
+          "WHERE customer_id = 5",
           "WHERE created_at > '2026-01-01'",
-          "WHERE user_id = 5 AND created_at > '2026-01-01'",
-          "WHERE user_id = 5 ORDER BY created_at"
+          "WHERE customer_id = 5 AND created_at > '2026-01-01'",
+          "WHERE customer_id = 5 ORDER BY created_at DESC"
         ],
         answer: 1,
-        explain: "B-tree composite sắp xếp theo user_id trước, nên chỉ lọc created_at không tận dụng được thứ tự của index (skip scan ở PostgreSQL 18 chỉ giúp khi user_id có rất ít giá trị khác nhau). Ba truy vấn còn lại đều bắt đầu bằng user_id."
+        explain: "Index sắp theo khách trước, nên chỉ biết thời gian thì các dòng cần tìm nằm rải ở mọi khách. Skip scan từ PostgreSQL 18 chỉ giúp khi cột đầu có rất ít giá trị khác nhau, không phải 2.000. Dòng cuối vẫn dùng được: B-tree đọc ngược bình thường."
       },
       {
-        q: "Loại index nào phù hợp cho truy vấn `attributes @> '{\"color\":\"black\"}'` trên cột jsonb?",
-        options: ["B-tree", "Hash", "GIN", "Không index được jsonb"],
-        answer: 2,
-        explain: "GIN là index đảo ngược, lưu các key/giá trị bên trong jsonb nên hỗ trợ toán tử chứa @>. B-tree và Hash chỉ so sánh cả giá trị."
-      },
-      {
-        q: "Mệnh đề `INCLUDE` trong CREATE INDEX dùng để làm gì?",
+        q: "Cột `attributes` (jsonb) đã có GIN index nhưng `WHERE attributes->>'color' = 'black'` vẫn Seq Scan. Sửa ít nhất thế nào?",
         options: [
-          "Thêm cột vào khoá sắp xếp và tìm kiếm của index",
-          "Cho phép một index bao phủ cột của nhiều bảng",
-          "Giữ lại cả các phiên bản dòng đã bị xoá",
-          "Lưu thêm cột ở lá index để có Index Only Scan"
+          "Đổi GIN thành B-tree trên cả cột `attributes`",
+          "Chạy `REINDEX` vì index đã cũ so với dữ liệu",
+          "Viết lại thành `attributes @> '{\"color\": \"black\"}'`",
+          "Tách `color` ra bảng riêng rồi JOIN khi cần lọc"
+        ],
+        answer: 2,
+        explain: "GIN trên jsonb hỗ trợ `@>` và `?`, không hỗ trợ `->>`. Viết lại điều kiện là đủ, hoặc tạo expression index trên `(attributes->>'color')`. B-tree trên cả cột jsonb chỉ so sánh nguyên cả giá trị."
+      },
+      {
+        q: "Trang danh sách chỉ cần `status` và `total` của đơn theo khách. Thêm `INCLUDE (status, total)` vào index theo `customer_id` để làm gì?",
+        options: [
+          "Để lọc nhanh theo `status` mà không cần `customer_id`",
+          "Để index tự cập nhật khi `total` của đơn thay đổi",
+          "Để kết quả được sắp xếp sẵn theo `total` tăng dần",
+          "Để lấy đủ cột ngay trong index, khỏi đọc sang bảng"
         ],
         answer: 3,
-        explain: "Cột INCLUDE không tham gia sắp xếp/tìm kiếm nhưng được lưu trong index, giúp truy vấn lấy dữ liệu mà không đọc bảng (khi visibility map cho phép)."
+        explain: "Cột INCLUDE nằm ở lá của index, không tham gia tìm kiếm hay sắp xếp. Nhờ nó truy vấn chạy Index Only Scan. Điều kiện là trang dữ liệu đã được VACUUM đánh dấu “mọi người đều thấy”, nếu không vẫn phải ghé bảng (dòng `Heap Fetches` trong EXPLAIN)."
       }
     ]
   },
@@ -870,50 +1359,92 @@ CREATE INDEX products_attr_path_gin ON products USING gin (attributes jsonb_path
         h: "Planner quyết định cách chạy truy vấn",
         p: [
           "SQL chỉ nói bạn muốn gì, không nói làm thế nào. Query planner của Postgres xem xét nhiều kế hoạch (dùng index nào, JOIN theo thứ tự nào, Nested Loop hay Hash Join) và chọn kế hoạch có cost ước tính thấp nhất. Ước tính dựa vào thống kê về dữ liệu: số dòng, phân bố giá trị, tỉ lệ NULL.",
-          "`EXPLAIN` in kế hoạch dự kiến mà không chạy. `EXPLAIN ANALYZE` chạy thật truy vấn và in thêm thời gian, số dòng thực tế. `BUFFERS` cho thấy số trang (block 8 KB) đọc từ bộ nhớ đệm (`shared hit`) hay phải đọc từ đĩa/OS (`read`); từ PostgreSQL 18, `EXPLAIN ANALYZE` tự kèm BUFFERS, ở bản cũ hơn phải ghi rõ `EXPLAIN (ANALYZE, BUFFERS)`. Lưu ý: `EXPLAIN ANALYZE` một lệnh `UPDATE`/`DELETE` sẽ thực sự thay đổi dữ liệu, hãy bọc trong `BEGIN ... ROLLBACK`."
+          "`EXPLAIN` in kế hoạch dự kiến mà không chạy. `EXPLAIN ANALYZE` chạy thật truy vấn và in thêm thời gian, số dòng thực tế. `BUFFERS` cho thấy số trang (block 8 KB) đọc từ bộ nhớ đệm (`shared hit`) hay phải đọc từ đĩa/OS (`read`); từ PostgreSQL 18, `EXPLAIN ANALYZE` tự kèm BUFFERS, ở bản cũ hơn phải ghi rõ `EXPLAIN (ANALYZE, BUFFERS)`. Lưu ý: `EXPLAIN ANALYZE` một lệnh `UPDATE`/`DELETE` sẽ thực sự thay đổi dữ liệu, hãy bọc trong `BEGIN ... ROLLBACK`.",
+          "Muốn thấy khác biệt phải có dữ liệu đủ lớn. File dưới sinh 200.000 đơn bằng `generate_series(1, 200000)`: hàm này trả về dãy số, mỗi số thành một dòng. Dữ liệu tính từ `g` nên ai chạy cũng ra giống nhau."
         ],
         code: {
           lang: "sql",
-          file: "explain.sql",
-          src: `EXPLAIN (ANALYZE, BUFFERS)
-SELECT id, total_amount
-FROM orders
-WHERE user_id = 42
-ORDER BY created_at DESC
-LIMIT 20;
+          file: "shop_big.sql",
+          src: `-- Chạy sau shop.sql: 20.000 khách, 1.000 sản phẩm, 200.000 đơn, 400.000 dòng hàng
+TRUNCATE order_items, orders, products, customers RESTART IDENTITY;
 
--- Với lệnh ghi: chạy thử rồi huỷ
-BEGIN;
-EXPLAIN ANALYZE UPDATE orders SET status = 'cancelled' WHERE id = 1;
-ROLLBACK;`
+INSERT INTO customers (full_name, email)
+SELECT 'Khách ' || g, 'khach' || g || '@example.com' FROM generate_series(1, 20000) g;
+
+INSERT INTO products (name, price, stock)
+SELECT 'Sản phẩm ' || g, 10000 * (1 + g % 200), g % 50 FROM generate_series(1, 1000) g;
+
+-- 2.000 khách hay mua, mỗi khách 100 đơn; 4 phút có một đơn, từ đầu năm 2025
+INSERT INTO orders (customer_id, status, total, created_at)
+SELECT 1 + (g * 7919) % 2000,
+       CASE WHEN g % 100 = 0 THEN 'pending' WHEN g % 20 = 1 THEN 'cancelled' ELSE 'paid' END,
+       10000 * (1 + g % 300),
+       timestamptz '2025-01-01 00:00+07' + g * interval '4 minutes'
+FROM generate_series(1, 200000) g;
+
+INSERT INTO order_items (order_id, product_id, qty, price)
+SELECT o, 1 + (o * 31 + k * 499) % 1000, 1 + o % 3, 10000 * (1 + o % 200)
+FROM generate_series(1, 200000) o, generate_series(0, 1) k;
+
+VACUUM ANALYZE;`
         }
       },
       {
-        h: "Đọc kết quả EXPLAIN",
+        h: "Đọc một kế hoạch chậm",
         p: [
-          "Kế hoạch là một cây; đọc từ nút trong cùng (thụt sâu nhất) ra ngoài. Mỗi nút có dạng `cost=khởi_động..tổng rows=ước_tính` và, với ANALYZE, `actual time=... rows=thực_tế loops=...`. Cost là đơn vị tương đối của planner, không phải mili giây. Khi `loops` lớn hơn 1, `actual time` và `rows` là giá trị trung bình cho MỖI vòng; nhân với loops để ra tổng.",
-          "PostgreSQL 18 thay đổi vài chi tiết hiển thị: `rows` thực tế in dạng số thập phân (ví dụ `rows=20.00`, hữu ích khi chia trung bình theo loops), và nút index scan có thêm dòng `Index Searches` cho biết số lần đi xuống index (quan trọng khi đọc skip scan)."
+          "Truy vấn “20 đơn mới nhất của khách 42” trên 200.000 đơn, chưa có index. Kế hoạch dưới chụp thật bằng `EXPLAIN (ANALYZE, BUFFERS)`. Đọc từ nút thụt sâu nhất ra ngoài, và nhìn ba chỗ theo thứ tự này:",
+          "Mỗi nút có `cost=khởi_động..tổng rows=ước_tính` và, với ANALYZE, `actual time=... rows=thực_tế loops=...`. Cost là đơn vị tương đối của planner, không phải mili giây. Khi `loops` lớn hơn 1, `time` và `rows` là trung bình cho MỖI vòng; nhân với `loops` để ra tổng."
+        ],
+        list: [
+          "`Rows Removed by Filter: 199900`: đọc 200.000 dòng, vứt đi 199.900 để giữ 100. Đây là dấu hiệu rõ nhất của thiếu index.",
+          "`Buffers: shared hit=1667`: đọc 1.667 trang 8 KB (13 MB) cho 20 dòng kết quả. Dùng số này để so trước và sau, vì thời gian nhảy lung tung theo tải của máy còn số trang thì không.",
+          "`Sort`: gom đủ 100 dòng rồi mới sắp xếp. Có index đúng thứ tự thì bước này biến mất."
+        ],
+        code: {
+          lang: "text",
+          file: "truoc.txt",
+          src: `EXPLAIN (ANALYZE, BUFFERS)
+SELECT id, total FROM orders WHERE customer_id = 42 ORDER BY created_at DESC LIMIT 20;
+
+Limit  (cost=4169.66..4169.71 rows=20 width=21) (actual time=34.687..34.693 rows=20.00 loops=1)
+  Buffers: shared hit=1667
+  ->  Sort  (cost=4169.66..4169.91 rows=100 width=21) (actual time=34.681..34.684 rows=20.00 loops=1)
+        Sort Key: created_at DESC
+        Sort Method: top-N heapsort  Memory: 27kB
+        Buffers: shared hit=1667
+        ->  Seq Scan on orders  (cost=0.00..4167.00 rows=100 width=21) (actual time=0.239..34.448 rows=100.00 loops=1)
+              Filter: (customer_id = 42)
+              Rows Removed by Filter: 199900
+              Buffers: shared hit=1667
+Planning Time: 2.012 ms
+Execution Time: 34.756 ms`
+        }
+      },
+      {
+        h: "Sửa và chứng minh bằng số",
+        p: [
+          "Thêm `CREATE INDEX orders_customer_created_idx ON orders (customer_id, created_at DESC);` rồi đo lại đúng câu đó. 1.667 trang còn 23 trang, giảm 72 lần, không còn Sort và không còn dòng bị lọc bỏ.",
+          "Thử index ngược `(created_at, customer_id)`: kế hoạch cũng ghi “Index Scan” nhưng phải đọc 173 trang, gấp 7 lần, vì đi qua đơn của mọi khách khác. Vì vậy đừng dừng ở chữ “Index Scan”, hãy nhìn `Buffers`.",
+          "Từ PostgreSQL 18, `rows` thực tế in dạng thập phân (`rows=20.00`), nút index có dòng `Index Searches`, và `EXPLAIN ANALYZE` tự kèm BUFFERS. Bản cũ hơn phải ghi rõ `BUFFERS`."
         ],
         list: [
           "`Seq Scan`: đọc cả bảng. Bình thường với bảng nhỏ hoặc khi lấy phần lớn dòng; đáng lo khi bảng lớn mà chỉ lấy vài dòng.",
           "`Index Scan`: đi theo index rồi đọc dòng trong bảng. `Index Only Scan`: lấy hết dữ liệu từ index.",
           "`Bitmap Heap Scan`: gom vị trí từ index rồi đọc bảng theo thứ tự trang, hợp với số dòng trung bình.",
-          "`Nested Loop`, `Hash Join`, `Merge Join`: ba chiến lược JOIN.",
-          "`Sort` với `external merge Disk`: sắp xếp tràn ra đĩa, thường do thiếu index hoặc `work_mem` nhỏ."
+          "`Nested Loop`, `Hash Join`, `Merge Join`: ba chiến lược JOIN. Nested Loop với `loops` hàng chục nghìn thường là chỗ tốn thời gian.",
+          "`Sort Method: external merge  Disk`: sắp xếp tràn ra đĩa, thường do thiếu index hoặc `work_mem` nhỏ."
         ],
         code: {
           lang: "text",
-          file: "plan.txt",
-          src: `Limit  (cost=0.43..8.95 rows=20 width=18) (actual time=0.031..0.062 rows=20.00 loops=1)
-  Buffers: shared hit=24
-  ->  Index Scan using orders_user_created_idx on orders
-        (cost=0.43..512.10 rows=1203 width=18) (actual time=0.030..0.058 rows=20.00 loops=1)
-        Index Cond: (user_id = 42)
+          file: "sau.txt",
+          src: `Limit  (cost=0.42..79.96 rows=20 width=21) (actual time=0.014..0.032 rows=20.00 loops=1)
+  Buffers: shared hit=23
+  ->  Index Scan using orders_customer_created_idx on orders  (cost=0.42..398.13 rows=100 width=21) (actual time=0.013..0.030 rows=20.00 loops=1)
+        Index Cond: (customer_id = 42)
         Index Searches: 1
-        Buffers: shared hit=24
-Planning Time: 0.180 ms
-Execution Time: 0.085 ms
--- (Ví dụ minh hoạ theo định dạng PostgreSQL 18; số liệu thực tế tuỳ dữ liệu của bạn)`
+        Buffers: shared hit=23
+Planning Time: 0.079 ms
+Execution Time: 0.047 ms`
         }
       },
       {
@@ -921,15 +1452,35 @@ Execution Time: 0.085 ms
         p: [
           "Dấu hiệu quan trọng nhất là `rows` ước tính lệch xa `rows` thực tế (ví dụ ước 10, thực tế 500.000). Planner tin rằng chỉ có 10 dòng nên chọn Nested Loop, và truy vấn chậm hàng trăm lần.",
           "Nguyên nhân phổ biến là thống kê cũ, ví dụ ngay sau khi import hàng loạt dữ liệu. Autovacuum định kỳ chạy ANALYZE, nhưng sau các thay đổi lớn bạn nên chạy `ANALYZE ten_bang;` thủ công. Với các cột có tương quan (city và district), `CREATE STATISTICS` giúp planner ước tính tốt hơn.",
-          "Quy trình tối ưu: bật `log_min_duration_statement` hoặc `pg_stat_statements` để tìm truy vấn chậm → `EXPLAIN (ANALYZE, BUFFERS)` → tìm nút tốn thời gian nhất và chỗ ước tính lệch → thêm index/viết lại truy vấn → đo lại."
+          "Quy trình tối ưu: tìm truy vấn chậm bằng `log_min_duration_statement` hoặc `pg_stat_statements` → `EXPLAIN (ANALYZE, BUFFERS)` → tìm nút đọc nhiều trang nhất và chỗ ước tính lệch → thêm index hoặc viết lại truy vấn → đo lại. `pg_stat_statements` là extension phải nạp lúc khởi động: thêm `-c shared_preload_libraries=pg_stat_statements` vào cuối lệnh `docker run ... postgres:18`, rồi `CREATE EXTENSION`. Dịch vụ managed thường nạp sẵn, chỉ cần tạo extension."
         ],
         code: {
           lang: "sql",
           file: "stats.sql",
           src: `ANALYZE orders;
 
--- Top truy vấn tốn thời gian nhất (cần extension pg_stat_statements)
-SELECT query, calls, mean_exec_time, total_exec_time
+-- Lệnh ghi: chạy thử rồi huỷ, vì EXPLAIN ANALYZE thực thi thật
+BEGIN;
+EXPLAIN (ANALYZE, BUFFERS) UPDATE orders SET status = 'cancelled' WHERE id = 1;
+ROLLBACK;`
+        }
+      },
+      {
+        h: "Tìm truy vấn đáng sửa bằng pg_stat_statements",
+        p: [
+          "Đừng sửa truy vấn chậm nhất, hãy sửa truy vấn ngốn nhiều thời gian nhất: 5 ms gọi 200.000 lần nặng hơn 3 giây gọi 2 lần. Sắp theo `total_exec_time`."
+        ],
+        code: {
+          lang: "sql",
+          file: "top_queries.sql",
+          src: `-- Không chạy trên schema shop thường: cần server nạp sẵn pg_stat_statements như mô tả ở trên
+CREATE EXTENSION IF NOT EXISTS pg_stat_statements;
+
+SELECT calls,
+       round(total_exec_time) AS total_ms,
+       round(mean_exec_time::numeric, 2) AS mean_ms,
+       shared_blks_hit + shared_blks_read AS pages,
+       left(query, 80) AS query
 FROM pg_stat_statements
 ORDER BY total_exec_time DESC
 LIMIT 10;`
@@ -937,49 +1488,51 @@ LIMIT 10;`
       }
     ],
     summary: [
-      "EXPLAIN in kế hoạch dự kiến; EXPLAIN ANALYZE chạy thật và in số liệu thực tế (PostgreSQL 18 tự kèm BUFFERS).",
-      "Cost là đơn vị tương đối, không phải mili giây; đọc cây từ nút trong cùng ra.",
-      "Rows ước tính lệch xa thực tế là dấu hiệu thống kê cũ hoặc thiếu thống kê; chạy ANALYZE.",
-      "Dùng pg_stat_statements để tìm truy vấn cần tối ưu trước khi đoán."
+      "EXPLAIN in kế hoạch dự kiến; EXPLAIN ANALYZE chạy thật và in số liệu thực tế.",
+      "Nhìn trước hết: `Rows Removed by Filter` lớn, `Buffers` lớn, `rows` ước tính lệch xa thực tế.",
+      "So trước và sau bằng số trang (`Buffers`), không bằng mili giây.",
+      "Có chữ “Index Scan” chưa chắc đã tốt: index sai thứ tự cột vẫn đọc nhiều trang.",
+      "Ước tính lệch xa thực tế thường do thống kê cũ: chạy `ANALYZE`.",
+      "Chọn truy vấn cần sửa theo `total_exec_time` trong `pg_stat_statements`."
     ],
     pitfalls: [
       "Chạy `EXPLAIN ANALYZE DELETE ...` trên production mà quên ROLLBACK, dữ liệu bị xoá thật.",
-      "Kết luận \"Seq Scan là xấu\" trên bảng 500 dòng. Với bảng nhỏ, Seq Scan thường nhanh hơn Index Scan.",
+      "Kết luận “Seq Scan là xấu” trên bảng 500 dòng rồi thêm index: planner vẫn chọn Seq Scan, vì đọc cả bảng chỉ mất vài trang. Dấu hiệu nên lo là bảng lớn cộng `Rows Removed by Filter` lớn.",
       "Test hiệu năng trên DB dev chỉ có vài trăm dòng, kế hoạch khác hoàn toàn production. Hãy test với lượng dữ liệu gần thực tế."
     ],
     quiz: [
       {
-        q: "Khác biệt giữa EXPLAIN và EXPLAIN ANALYZE?",
+        q: "Đồng nghiệp chạy `EXPLAIN ANALYZE DELETE FROM orders WHERE created_at < '2025-06-01'` trên production “chỉ để xem kế hoạch”. Chuyện gì xảy ra?",
         options: [
-          "EXPLAIN ANALYZE thực thi truy vấn và báo số liệu thực tế",
-          "Chỉ khác cách định dạng, cả hai đều không chạy truy vấn",
-          "EXPLAIN ANALYZE cập nhật thống kê bảng rồi in kế hoạch",
-          "EXPLAIN chỉ dùng được với SELECT, ANALYZE thì mọi lệnh"
+          "Các đơn trước tháng 6/2025 bị xoá thật",
+          "Chỉ in kế hoạch, dữ liệu vẫn nguyên vẹn",
+          "PostgreSQL cập nhật thống kê rồi in kế hoạch",
+          "PostgreSQL từ chối vì chỉ nhận câu SELECT"
         ],
         answer: 0,
-        explain: "ANALYZE trong EXPLAIN nghĩa là thực thi. Nó không cập nhật thống kê (đó là lệnh ANALYZE riêng). EXPLAIN dùng được cho cả INSERT/UPDATE/DELETE."
+        explain: "ANALYZE trong EXPLAIN nghĩa là chạy thật. Muốn xem kế hoạch của lệnh ghi thì bỏ ANALYZE, hoặc bọc trong BEGIN và ROLLBACK. Nó cũng không cập nhật thống kê: đó là lệnh `ANALYZE` riêng."
       },
       {
-        q: "Kế hoạch có `rows=5` ước tính nhưng `actual rows=800000`. Bước nên làm đầu tiên?",
+        q: "Kế hoạch ghi `rows=5` ước tính nhưng `actual rows=800000`, ngay sau khi import một file lớn. Làm gì đầu tiên?",
         options: [
-          "Tăng max_connections rồi chạy lại truy vấn",
-          "Chạy ANALYZE bảng liên quan rồi xem lại kế hoạch",
-          "Xoá các index của bảng để planner chọn lại",
-          "Tăng work_mem cho toàn bộ server"
+          "Tăng `max_connections` rồi chạy lại truy vấn",
+          "Chạy `ANALYZE` cho bảng vừa import rồi xem lại",
+          "Xoá các index của bảng để planner phải chọn lại",
+          "Tăng `work_mem` cho toàn bộ server rồi đo lại"
         ],
         answer: 1,
-        explain: "Ước tính lệch lớn thường do thống kê cũ; planner dựa trên thống kê để chọn kế hoạch. max_connections và work_mem không sửa được ước lượng sai; xoá index chỉ làm tệ hơn."
+        explain: "Planner ước tính theo thống kê, mà thống kê chưa biết có dữ liệu mới. Chạy ANALYZE mất vài giây. work_mem chỉ giúp bước Sort hoặc Hash, không sửa được ước tính sai."
       },
       {
-        q: "Giá trị `cost` trong EXPLAIN là gì?",
+        q: "Sau khi thêm index, kế hoạch đổi từ Seq Scan sang Index Scan nhưng `Buffers` chỉ giảm từ 1.667 xuống 1.400 cho 20 dòng kết quả. Kết luận nào hợp lý?",
         options: [
-          "Thời gian chạy ước tính, tính bằng mili giây",
-          "Số byte ước tính phải đọc từ đĩa",
-          "Chi phí ước tính theo đơn vị tương đối của planner",
-          "Số dòng ước tính mà nút trả về"
+          "Đã tối ưu xong, vì kế hoạch dùng Index Scan",
+          "Cache còn lạnh, chạy lại vài lần sẽ giảm tiếp",
+          "Index sai thứ tự cột, vẫn đi qua nhiều dòng thừa",
+          "Bảng quá nhỏ nên index không có tác dụng gì"
         ],
         answer: 2,
-        explain: "Cost là con số tương đối dựa trên các tham số như seq_page_cost, cpu_tuple_cost. Thời gian thực nằm ở actual time; số dòng nằm ở rows."
+        explain: "1.400 trang cho 20 dòng nghĩa là index không dẫn thẳng tới chỗ cần. Thường do cột lọc bằng không đứng đầu. Cache nóng chỉ đổi `read` thành `hit`, tổng số trang không giảm."
       }
     ]
   },
@@ -993,17 +1546,18 @@ LIMIT 10;`
         h: "N+1 là gì và vì sao nguy hiểm?",
         p: [
           "N+1 xảy ra khi bạn chạy 1 truy vấn lấy danh sách N bản ghi, rồi trong vòng lặp chạy thêm 1 truy vấn cho mỗi bản ghi để lấy dữ liệu liên quan. Tổng cộng N+1 truy vấn.",
-          "Với 20 bài viết thì 21 truy vấn có vẻ ổn trên máy local, nơi mỗi truy vấn mất 0,2 ms. Trên production, mỗi round-trip tới DB có thể mất 1–2 ms, trang có 200 dòng thành 400 ms chỉ riêng độ trễ mạng, chưa kể tăng tải cho DB và chiếm kết nối trong pool.",
-          "ORM làm N+1 rất dễ xảy ra vì lazy loading hoặc vì bạn gọi repository trong vòng lặp mà không nhận ra."
+          "Với 20 đơn hàng thì 21 truy vấn có vẻ ổn trên máy local, nơi mỗi truy vấn mất 0,2 ms. Trên production, mỗi lượt đi về tới DB mất 1–2 ms, trang có 200 dòng thành 400 ms chỉ riêng độ trễ mạng, chưa kể chiếm kết nối trong pool.",
+          "ORM làm N+1 rất dễ xảy ra vì lazy loading hoặc vì bạn gọi repository trong vòng lặp mà không nhận ra.",
+          "Ví dụ dưới là trang quản trị “50 đơn mới nhất kèm tên khách”. `prisma` là client đã dựng sẵn (cách dựng ở bài ORM của chương). Nguyên lý giống hệt với `pg`, TypeORM hay Drizzle."
         ],
         code: {
           lang: "typescript",
           file: "n-plus-one.ts",
-          src: `// SAI: 1 truy vấn lấy posts + N truy vấn lấy author
-const posts = await prisma.post.findMany({ take: 50 });
-for (const post of posts) {
-  const author = await prisma.user.findUnique({ where: { id: post.authorId } });
-  console.log(post.title, author?.name);
+          src: `// SAI: 1 truy vấn lấy đơn + 50 truy vấn lấy khách
+const orders = await prisma.order.findMany({ take: 50, orderBy: { id: 'desc' } });
+for (const order of orders) {
+  const customer = await prisma.customer.findUnique({ where: { id: order.customerId } });
+  console.log(order.id, customer?.fullName);
 }`
         }
       },
@@ -1012,40 +1566,51 @@ for (const post of posts) {
         p: [
           "Bật log truy vấn ở môi trường dev (Prisma: `log: ['query']`, TypeORM: `logging: true`, Drizzle: `logger: true`). Dấu hiệu N+1: cùng một câu SQL chỉ khác tham số lặp lại hàng chục lần liên tiếp trong một request.",
           "Ở production, APM/tracing (OpenTelemetry) cho thấy một span HTTP chứa hàng trăm span DB nhỏ. `pg_stat_statements` cũng lộ ra truy vấn có `calls` rất cao nhưng `mean_exec_time` rất thấp."
-        ]
+        ],
+        code: {
+          lang: "text",
+          file: "log truy vấn của một request",
+          src: `SELECT id, customer_id, total FROM orders ORDER BY id DESC LIMIT 50   2.1 ms
+SELECT id, full_name FROM customers WHERE id = $1   [1801]            0.4 ms
+SELECT id, full_name FROM customers WHERE id = $1   [1882]            0.3 ms
+SELECT id, full_name FROM customers WHERE id = $1   [1963]            0.4 ms
+... thêm 47 dòng giống hệt, chỉ khác tham số
+GET /admin/orders 200 87 ms   db_queries=51`
+        }
       },
       {
         h: "Cách sửa",
+        p: [
+          "Lưu ý: eager loading quá tay cũng có hại. Include 5 tầng quan hệ có thể kéo về hàng MB dữ liệu không dùng. Chỉ lấy những gì màn hình cần, và dùng `select` để giới hạn cột."
+        ],
         list: [
           "Eager loading/JOIN: yêu cầu ORM lấy quan hệ cùng lúc (`include` trong Prisma, `with` trong Drizzle relational query, `relations` trong TypeORM).",
           "Batch bằng `IN`: gom các ID rồi truy vấn một lần `WHERE id = ANY($1)`, sau đó ghép bằng Map trong code.",
           "DataLoader (GraphQL): gom mọi lời gọi `load(id)` trong cùng một tick thành một truy vấn batch, và cache trong phạm vi một request."
         ],
-        p: [
-          "Lưu ý: eager loading quá tay cũng có hại. Include 5 tầng quan hệ có thể kéo về hàng MB dữ liệu không dùng. Chỉ lấy những gì màn hình cần, và dùng `select` để giới hạn cột."
-        ],
         code: {
           lang: "typescript",
           file: "fix.ts",
-          src: `// ĐÚNG (cách 1): eager loading, Prisma sinh số truy vấn cố định
-const posts = await prisma.post.findMany({
+          src: `// Cách 1: eager loading, số truy vấn cố định dù có bao nhiêu đơn
+const list = await prisma.order.findMany({
   take: 50,
-  include: { author: { select: { id: true, name: true } } },
+  orderBy: { id: 'desc' },
+  include: { customer: { select: { id: true, fullName: true } } },
 });
 
-// ĐÚNG (cách 2): batch thủ công
-const rows = await prisma.post.findMany({ take: 50 });
-const authorIds = [...new Set(rows.map((p) => p.authorId))];
-const authors = await prisma.user.findMany({ where: { id: { in: authorIds } } });
-const byId = new Map(authors.map((a) => [a.id, a]));
-const result = rows.map((p) => ({ ...p, author: byId.get(p.authorId) }));
+// Cách 2: gom id, hỏi một lần, ghép bằng Map (dùng được với driver nào cũng vậy)
+const { rows: orders } = await pool.query('SELECT id, customer_id, total FROM orders ORDER BY id DESC LIMIT 50');
+const ids = [...new Set(orders.map((o) => o.customer_id))];
+const { rows: customers } = await pool.query('SELECT id, full_name FROM customers WHERE id = ANY($1)', [ids]);
+const byId = new Map(customers.map((c) => [c.id, c]));
+const result = orders.map((o) => ({ ...o, customer: byId.get(o.customer_id) ?? null }));
 
-// ĐÚNG (cách 3): DataLoader, tạo mới cho mỗi request
+// Cách 3: DataLoader, tạo mới cho mỗi request
 import DataLoader from 'dataloader';
-const userLoader = new DataLoader<number, User | undefined>(async (ids) => {
-  const users = await prisma.user.findMany({ where: { id: { in: [...ids] } } });
-  const map = new Map(users.map((u) => [u.id, u]));
-  return ids.map((id) => map.get(id)); // giữ đúng thứ tự ids
+const customerLoader = new DataLoader(async (ids: readonly string[]) => {
+  const { rows } = await pool.query('SELECT id, full_name FROM customers WHERE id = ANY($1)', [ids]);
+  const map = new Map(rows.map((c) => [c.id, c]));
+  return ids.map((id) => map.get(id) ?? null); // đúng thứ tự và đủ số phần tử của ids
 });`
         }
       }
@@ -1059,36 +1624,41 @@ const userLoader = new DataLoader<number, User | undefined>(async (ids) => {
     pitfalls: [
       "Dùng một DataLoader toàn cục cho mọi request: cache bị chia sẻ giữa người dùng, lộ dữ liệu và dữ liệu cũ. Tạo DataLoader mới cho mỗi request.",
       "Hàm batch của DataLoader trả mảng không đúng thứ tự hoặc thiếu phần tử so với `ids`, dữ liệu bị gán nhầm. Luôn map lại theo thứ tự đầu vào.",
-      "Chỉ test với 3 bản ghi ở local nên không thấy N+1. Viết test đếm số truy vấn hoặc seed dữ liệu đủ lớn."
+      "Chỉ thử với 3 bản ghi ở local nên không thấy N+1, lên production trang chậm dần theo số đơn. Viết test đếm số truy vấn: 5 dòng và 50 dòng phải tốn cùng số truy vấn."
     ],
     quiz: [
       {
-        q: "Trong log bạn thấy `SELECT * FROM users WHERE id = $1` lặp lại 100 lần trong một request. Đây nhiều khả năng là gì?",
-        options: ["Deadlock", "Lỗi SQL injection", "Thiếu connection pool", "Vấn đề N+1"],
+        q: "Log của một request có `SELECT ... FROM customers WHERE id = $1` lặp 100 lần, chỉ khác tham số, mỗi câu 0,3 ms. Sửa gì?",
+        options: [
+          "Thêm index cho `customers.id` để mỗi câu nhanh hơn nữa",
+          "Tăng pool lên 100 kết nối để chạy song song cả 100 câu",
+          "Cache kết quả từng khách vào Redis để đỡ gọi database",
+          "Gom id lại, hỏi một lần bằng `WHERE id = ANY($1)`"
+        ],
         answer: 3,
-        explain: "Cùng một truy vấn chỉ khác tham số, lặp theo số phần tử danh sách là dấu hiệu điển hình của N+1. Deadlock và injection có biểu hiện khác hẳn."
+        explain: "Đây là N+1: chi phí nằm ở số lượt đi về, không phải ở từng câu. `id` đã là khoá chính nên có index sẵn. Chạy song song chỉ chiếm hết pool của người khác. Cache vẫn là 100 lượt đi về, chỉ đổi sang Redis."
       },
       {
-        q: "DataLoader giải quyết N+1 bằng cách nào?",
+        q: "API GraphQL dùng một DataLoader tạo lúc khởi động server. Người dùng đổi tên xong vẫn thấy tên cũ mãi. Vì sao?",
         options: [
-          "Gom các lời gọi load(id) cùng tick thành một truy vấn",
-          "Cache vĩnh viễn kết quả của mọi truy vấn trong Redis",
-          "Tự tạo index cho các cột khoá ngoại được truy vấn",
-          "Chạy N truy vấn song song trên nhiều kết nối pool"
+          "Cache của DataLoader sống theo server, phải tạo mới cho mỗi request",
+          "DataLoader lưu cache trong Redis nên phải đặt thêm TTL ngắn",
+          "Hàm batch trả sai thứ tự nên gán nhầm tên của người khác",
+          "DataLoader chỉ gom truy vấn đọc, không thấy được lệnh ghi"
         ],
         answer: 0,
-        explain: "DataLoader trì hoãn đến cuối tick hiện tại rồi gọi hàm batch một lần với toàn bộ ID. Cache của nó chỉ trong bộ nhớ, thường theo request, không phải Redis."
+        explain: "DataLoader nhớ kết quả theo khoá trong bộ nhớ của chính nó. Dùng chung cho mọi request thì dữ liệu cũ nằm đó tới khi restart, và còn có thể lộ dữ liệu giữa người dùng. Sai thứ tự thì ra tên người khác, không phải tên cũ của chính mình."
       },
       {
-        q: "Vì sao N+1 thường không lộ ra ở môi trường local?",
+        q: "Trang danh sách nhanh ở máy dev nhưng mất 2 giây trên production, dù CPU database gần như rảnh. Vì sao N+1 giải thích được cả hai?",
         options: [
-          "Vì ORM tự gộp truy vấn khi chạy ở chế độ dev",
-          "Vì dữ liệu ít và mỗi round-trip tới DB local rất nhanh",
-          "Vì Postgres local không ghi log truy vấn",
-          "Vì Postgres local tự cache kết quả truy vấn lặp lại"
+          "Vì ORM tự gộp truy vấn khi chạy ở chế độ development",
+          "Vì dev ít dòng và DB ngay cạnh, production nhiều lượt đi về mạng",
+          "Vì PostgreSQL ở máy dev cache sẵn kết quả của câu lệnh lặp lại",
+          "Vì production ghi log từng truy vấn nên chậm hơn hẳn ở dev"
         ],
         answer: 1,
-        explain: "Chi phí N+1 tỉ lệ với số bản ghi nhân độ trễ mỗi round-trip. Local có ít dữ liệu và DB ngay trên máy nên che giấu vấn đề."
+        explain: "Chi phí N+1 bằng số bản ghi nhân độ trễ mỗi lượt đi về. Database rảnh vì từng câu rất nhẹ, thời gian mất ở mạng. PostgreSQL cache trang dữ liệu chứ không cache kết quả truy vấn."
       }
     ]
   },
@@ -1102,14 +1672,14 @@ const userLoader = new DataLoader<number, User | undefined>(async (ids) => {
         h: "Vì sao kết nối Postgres đắt?",
         p: [
           "Mỗi kết nối tới PostgreSQL được phục vụ bởi một tiến trình backend riêng trên server, tốn bộ nhớ và CPU để khởi tạo (bắt tay TCP, TLS, xác thực). Mở kết nối mới cho mỗi request làm tăng độ trễ đáng kể.",
-          "Postgres giới hạn tổng số kết nối bằng `max_connections` (mặc định 100). Vượt quá, client nhận lỗi `too many connections`. Tăng con số này lên vài nghìn thường không phải giải pháp, vì nhiều tiến trình cạnh tranh CPU và bộ nhớ làm hiệu năng tụt."
+          "Postgres giới hạn tổng số kết nối bằng `max_connections` (mặc định 100). Vượt quá, kết nối mới bị từ chối với SQLSTATE `53300`. Trong log hãy tìm đúng hai câu này: `sorry, too many clients already` và `remaining connection slots are reserved for roles with the SUPERUSER attribute` (người dùng thường gặp câu sau trước, vì 3 chỗ cuối dành cho superuser). Tăng con số lên vài nghìn thường không phải giải pháp, vì nhiều tiến trình cạnh tranh CPU và bộ nhớ làm hiệu năng tụt."
         ]
       },
       {
         h: "Pool trong ứng dụng",
         p: [
           "Connection pool giữ sẵn một số kết nối mở và cho các request mượn rồi trả lại. Driver `pg` (node-postgres), Prisma, TypeORM đều có pool. Khi mọi kết nối đang bận, request mới phải xếp hàng chờ đến khi có kết nối rảnh hoặc hết thời gian chờ.",
-          "Bài toán hay gặp khi scale: mỗi replica có pool riêng. 10 pod × pool 20 = 200 kết nối, vượt `max_connections = 100`. Công thức cần giữ: `số_replica × pool_size + kết_nối_khác (migration, cron, admin) < max_connections`. Nhớ tính cả lúc rolling deploy, khi pod cũ và pod mới cùng chạy.",
+          "Bài toán hay gặp khi scale: mỗi replica có pool riêng. 10 pod × pool 20 = 200 kết nối, vượt `max_connections = 100`. Phải tính cả lúc rolling deploy, khi pod cũ và pod mới cùng chạy. Ví dụ: `max_connections` 100, chừa 3 cho superuser và 7 cho migration, cron, người trực vào xem; còn 90. API 6 pod, deploy thêm tối đa 2 pod mới, vậy lúc đông nhất có 8 pod: pool mỗi pod không quá 90 / 8 = 11,25, làm tròn xuống 11.",
           "Pool lớn hơn không có nghĩa nhanh hơn. DB chỉ có số lõi CPU nhất định; một pool nhỏ vừa phải thường cho throughput tốt hơn một pool khổng lồ. Hãy đo bằng load test thay vì đoán."
         ],
         code: {
@@ -1124,9 +1694,10 @@ export const pool = new Pool({
   connectionTimeoutMillis: 5_000, // chờ tối đa 5s để mượn kết nối
 });
 
-export async function getUser(id: number) {
-  const { rows } = await pool.query('SELECT id, email FROM users WHERE id = $1', [id]);
-  return rows[0];
+export async function getCustomer(id: string) {
+  // pool.query: mượn một kết nối, chạy, trả lại ngay
+  const { rows } = await pool.query('SELECT id, email FROM customers WHERE id = $1', [id]);
+  return rows[0] ?? null;
 }`
         }
       },
@@ -1137,7 +1708,7 @@ export async function getUser(id: number) {
         ],
         list: [
           "Session mode: client giữ một kết nối server suốt phiên. An toàn nhất nhưng ít tiết kiệm.",
-          "Transaction mode: kết nối server chỉ gán cho client trong một transaction. Tiết kiệm nhất và phổ biến nhất, nhưng các tính năng gắn với session như `SET` (không phải `SET LOCAL`), `LISTEN/NOTIFY`, advisory lock mức session sẽ không hoạt động đúng. Prepared statement ở mức giao thức (driver hay dùng) được hỗ trợ từ PgBouncer 1.21 khi bật `max_prepared_statements`; bản cũ hơn cần tắt prepared statement ở driver.",
+          "Transaction mode: kết nối server chỉ gán cho client trong một transaction. Tiết kiệm nhất và phổ biến nhất, nhưng các tính năng gắn với session như `SET` (không phải `SET LOCAL`), `LISTEN`, advisory lock mức session sẽ không hoạt động đúng (gửi `NOTIFY` thì được, `LISTEN` thì không). Prepared statement ở mức giao thức, thứ driver hay dùng, chạy được từ PgBouncer 1.21; `max_prepared_statements` nay mặc định 200, bản cũ hơn 1.21 phải tắt prepared statement ở driver.",
           "Statement mode: gán theo từng câu lệnh, không hỗ trợ transaction nhiều câu lệnh."
         ],
         code: {
@@ -1164,43 +1735,167 @@ default_pool_size = 20`
       "PgBouncer transaction mode tiết kiệm kết nối nhất nhưng không hỗ trợ tính năng mức session."
     ],
     pitfalls: [
-      "Scale từ 3 lên 20 pod mà không giảm pool size, DB báo `too many connections` giữa giờ cao điểm. Tính tổng kết nối trước khi scale.",
+      "Scale từ 3 lên 20 pod mà không giảm pool size, DB báo `sorry, too many clients already` giữa giờ cao điểm. Triệu chứng: pod mới không lên được, pod cũ lỗi ngẫu nhiên. Tính tổng kết nối trước khi scale.",
       "Dùng `SET search_path` hoặc advisory lock mức session qua PgBouncer transaction mode, lệnh có thể áp dụng cho client khác. Dùng `SET LOCAL` trong transaction hoặc session mode.",
       "Giữ kết nối trong lúc gọi API bên ngoài bên trong transaction, pool cạn nhanh. Tách I/O ngoài ra khỏi transaction."
     ],
     quiz: [
       {
-        q: "Có 8 replica, mỗi replica pool 15 kết nối, max_connections = 100. Điều gì xảy ra?",
+        q: "8 replica, mỗi replica pool 15, `max_connections = 100`. Bình thường chạy tốt. Giờ cao điểm sẽ thấy gì?",
         options: [
-          "Không sao, Postgres tự nâng max_connections khi cần",
-          "Postgres tự chia đều 100 kết nối cho 8 replica",
-          "Khi tải cao, kết nối vượt quá 100 sẽ bị từ chối",
-          "Pool của mỗi replica tự động giảm xuống 12"
+          "PostgreSQL tự nâng giới hạn lên 120 rồi hạ xuống sau",
+          "PostgreSQL chia đều, mỗi replica còn 12 kết nối",
+          "Một phần request lỗi 53300 vì kết nối mới bị từ chối",
+          "Mọi truy vấn vẫn chạy nhưng chậm hơn khoảng 20%"
         ],
         answer: 2,
-        explain: "8 × 15 = 120 > 100. Postgres không biết gì về pool của ứng dụng; khi tổng kết nối vượt max_connections (trừ đi vài slot dành cho superuser) thì kết nối mới bị lỗi. Cần giảm pool size, giảm replica hoặc dùng PgBouncer."
+        explain: "8 × 15 = 120 vượt 100. Pool chỉ mở thêm kết nối khi bận nên bình thường không lộ ra. PostgreSQL không biết gì về pool của ứng dụng, tới giới hạn là từ chối. Giảm pool, giảm replica, hoặc đặt PgBouncer ở giữa."
       },
       {
-        q: "Ở PgBouncer transaction mode, tính năng nào dễ gặp vấn đề?",
+        q: "Chuyển ứng dụng qua PgBouncer transaction mode. Tính năng nào đang dùng sẽ hỏng?",
         options: [
-          "SELECT đơn giản theo khoá chính",
+          "Truy vấn theo khoá chính qua `pool.query`",
           "Transaction BEGIN ... COMMIT nhiều câu lệnh",
-          "INSERT ... RETURNING id",
-          "LISTEN và advisory lock mức session"
+          "`INSERT ... RETURNING id` khi tạo đơn hàng",
+          "`pg_advisory_lock` giữ qua nhiều transaction"
         ],
         answer: 3,
-        explain: "Transaction mode trả kết nối server về pool sau mỗi transaction, nên trạng thái gắn với session (lock session, LISTEN, SET) không được giữ cho client. Truy vấn và transaction bình thường vẫn chạy tốt."
+        explain: "Hết mỗi transaction, kết nối thật được trả về cho client khác, nên thứ gắn với phiên (advisory lock mức session, LISTEN, SET) không còn là của bạn. Transaction nhiều câu vẫn chạy trọn trên một kết nối."
       },
       {
-        q: "Vì sao tăng max_connections lên 5000 không phải cách tốt để phục vụ nhiều client?",
+        q: "Có người đề nghị đặt `max_connections = 5000` để khỏi lo hết kết nối. Vì sao không nên?",
         options: [
-          "Vì mỗi kết nối là một tiến trình, quá nhiều làm DB chậm",
-          "Vì Postgres cấm đặt max_connections lớn hơn 100",
-          "Vì PgBouncer sẽ ngừng hoạt động khi vượt 1000",
-          "Vì kết nối vượt 100 sẽ tự đóng sau 1 giây"
+          "Mỗi kết nối là một tiến trình, quá nhiều thì tranh CPU và RAM",
+          "PostgreSQL chặn cứng, không cho đặt quá 1.000 kết nối",
+          "Driver `pg` chỉ mở được tối đa 100 kết nối mỗi ứng dụng",
+          "Kết nối thứ 101 trở đi chỉ đọc được, không ghi được dữ liệu"
         ],
         answer: 0,
-        explain: "Có thể đặt max_connections cao, nhưng hàng nghìn tiến trình tranh CPU, bộ nhớ và khoá nội bộ làm hiệu năng giảm. Giải pháp đúng là pool và PgBouncer."
+        explain: "Đặt được, nhưng hàng nghìn tiến trình tranh nhau vài lõi CPU làm mọi truy vấn chậm đi. Database chỉ xử lý song song hiệu quả cỡ vài lần số lõi. Cho nhiều client dùng chung ít kết nối bằng pool và PgBouncer."
+      }
+    ]
+  },
+
+  "p04.m1.t6": {
+    videos: [
+      { id: "oJj-pltxBUM", title: "PostgreSQL Partitioning Tutorial", channel: "Code with Lucian", lang: "en", minutes: 12, embed: true }
+    ],
+    sections: [
+      {
+        h: "Streaming vs logical replication",
+        p: [
+          "Một máy chủ PostgreSQL duy nhất là điểm chết: ổ đĩa hỏng là cả hệ thống dừng. Replication giữ thêm bản sao dữ liệu trên máy khác, vừa để dự phòng (HA) vừa để chia tải đọc.",
+          "Streaming replication (physical) gửi luồng WAL, tức nhật ký ghi trước của primary, sang standby. Standby phát lại WAL nên là bản sao vật lý của cả cluster, chỉ cho đọc (hot standby). Cách dựng phổ biến: `pg_basebackup -R` để sao chép dữ liệu và tự tạo file `standby.signal` cùng `primary_conninfo`. Mặc định streaming replication là bất đồng bộ; muốn đồng bộ thì đặt `synchronous_standby_names`.",
+          "Logical replication gửi thay đổi ở mức dòng theo mô hình publish/subscribe (`CREATE PUBLICATION` ở nguồn, `CREATE SUBSCRIPTION` ở đích). Chọn được từng bảng, chạy được giữa hai major version nên hay dùng để nâng cấp gần như không downtime. Nó không sao chép DDL: bạn phải tự tạo schema ở đích. Hai điểm tuỳ phiên bản: tới PostgreSQL 18, nguồn phải đặt `wal_level = logical` và giá trị sequence không được sao chép; từ 19, server tự bật mức logical khi có slot, và có lệnh `ALTER SUBSCRIPTION ... REFRESH SEQUENCES` để kéo sequence sang trước khi chuyển ghi."
+        ]
+      },
+      {
+        h: "Replication lag và failover",
+        p: [
+          "Với replication bất đồng bộ, standby luôn chậm hơn primary một chút. Đó là replication lag: người dùng vừa lưu xong mà đọc từ replica có thể chưa thấy. Hãy theo dõi lag bằng view `pg_stat_replication` trên primary (cột `write_lag`, `flush_lag`, `replay_lag`) và đặt cảnh báo khi lag vượt ngưỡng.",
+          "PostgreSQL tự nó không có failover tự động: standby chỉ lên làm primary khi có người chạy `pg_ctl promote` hoặc `SELECT pg_promote()`. Trong thực tế có hai hướng:"
+        ],
+        list: [
+          "Dùng dịch vụ managed (Amazon RDS/Aurora, Cloud SQL, Azure Database for PostgreSQL): bật chế độ HA/Multi-AZ, nhà cung cấp lo phát hiện lỗi và chuyển endpoint.",
+          "Tự vận hành với Patroni: mỗi node chạy một agent, dùng etcd/Consul để bầu leader, tránh hai primary cùng nhận ghi (split-brain). Ứng dụng kết nối qua HAProxy trỏ đúng leader.",
+          "Dù chọn hướng nào, ứng dụng phải chịu được khoảng mất kết nối khi failover. Con số tuỳ dịch vụ: tài liệu AWS ghi RDS Multi-AZ DB instance thường mất 60 đến 120 giây. Retry ba lần trong 2 giây sẽ hết lượt trước khi database trở lại. Hãy đo bằng một lần failover thử, rồi chọn: trả 503 kèm `Retry-After`, và làm thao tác ghi idempotent để client gọi lại được."
+        ],
+        code: {
+          lang: "sql",
+          file: "replication-lag.sql",
+          src: `-- Chạy trên primary: mỗi standby một dòng
+SELECT application_name, state, sync_state,
+       write_lag, flush_lag, replay_lag
+FROM pg_stat_replication;
+
+-- Chạy trên standby: lần phát lại giao dịch gần nhất cách đây bao lâu
+SELECT now() - pg_last_xact_replay_timestamp() AS replay_delay;`
+        }
+      },
+      {
+        h: "Declarative partitioning và dọn dữ liệu cũ",
+        p: [
+          "Bảng nhật ký sự kiện lên hàng trăm triệu dòng thì index phình to và `DELETE` dữ liệu cũ sinh rất nhiều dòng chết. Declarative partitioning chia bảng thành nhiều bảng con theo khoảng giá trị, thường theo tháng. Planner bỏ qua partition không liên quan (partition pruning), còn xoá dữ liệu cũ chỉ là tách rồi `DROP` cả partition.",
+          "Đánh đổi phải biết trước: primary key và unique của bảng partition buộc phải chứa cột partition key. Khoá chính thành `(id, created_at)`, nên `id` không còn được bảo đảm duy nhất trên toàn bảng, và bảng khác không tạo được khoá ngoại trỏ tới riêng `id` (lỗi `42830`). Vì vậy partition hợp với log, sự kiện, số đo; bảng `orders` đang được `order_items` trỏ tới thì cân nhắc kỹ.",
+          "Cận dưới `FROM` được tính vào partition, cận trên `TO` thì không. `DETACH PARTITION ... CONCURRENTLY` chỉ giữ khoá nhẹ nên không chặn truy vấn đang chạy, nhưng không được chạy trong transaction block và không dùng được khi bảng có partition DEFAULT."
+        ],
+        code: {
+          lang: "sql",
+          file: "partition_events.sql",
+          src: `CREATE TABLE order_events (
+  id         bigint GENERATED ALWAYS AS IDENTITY,
+  order_id   bigint NOT NULL REFERENCES orders(id),
+  kind       text NOT NULL,
+  created_at timestamptz NOT NULL,
+  PRIMARY KEY (id, created_at)          -- phải chứa partition key
+) PARTITION BY RANGE (created_at);
+
+CREATE TABLE order_events_2026_04 PARTITION OF order_events
+  FOR VALUES FROM ('2026-04-01 00:00+07') TO ('2026-05-01 00:00+07');
+CREATE TABLE order_events_2026_05 PARTITION OF order_events
+  FOR VALUES FROM ('2026-05-01 00:00+07') TO ('2026-06-01 00:00+07');
+
+-- Index tạo trên bảng cha sẽ tự có ở mọi partition
+CREATE INDEX order_events_order_idx ON order_events (order_id, created_at);
+
+INSERT INTO order_events (order_id, kind, created_at) VALUES (7, 'paid', '2026-05-02 10:06+07');
+INSERT INTO order_events (order_id, kind, created_at) VALUES (7, 'shipped', '2026-06-01 08:00+07');
+-- LỖI 23514 no partition of relation "order_events" found for row
+
+-- Chỉ chạm một partition
+EXPLAIN SELECT * FROM order_events WHERE created_at >= '2026-05-01 00:00+07';
+
+-- Dọn dữ liệu cũ: chạy riêng từng lệnh, ngoài transaction
+ALTER TABLE order_events DETACH PARTITION order_events_2026_04 CONCURRENTLY;
+DROP TABLE order_events_2026_04;   -- hoặc pg_dump ra kho lưu trữ trước khi xoá`
+        }
+      }
+    ],
+    summary: [
+      "Streaming replication sao chép cả cluster qua WAL, mặc định bất đồng bộ; logical replication chọn được từng bảng và chạy được giữa các major version.",
+      "Replication lag là bình thường với bất đồng bộ; theo dõi bằng `pg_stat_replication` và định tuyến read-your-writes về primary.",
+      "PostgreSQL không tự failover; dùng HA của dịch vụ managed hoặc Patroni kèm kho đồng thuận như etcd.",
+      "Declarative partitioning theo thời gian giúp pruning khi truy vấn và xoá dữ liệu cũ bằng cách bỏ cả partition.",
+      "`DETACH PARTITION ... CONCURRENTLY` không chặn truy vấn nhưng phải chạy ngoài transaction và không có partition DEFAULT."
+    ],
+    pitfalls: [
+      "Tự viết script \"thấy primary chết thì promote standby\" không có cơ chế đồng thuận, dẫn tới split-brain với hai primary cùng nhận ghi. Dùng Patroni hoặc HA của dịch vụ managed.",
+      "Dùng logical replication để nâng cấp rồi cutover mà quên đồng bộ sequence, bản ghi mới bị trùng khoá chính. Triệu chứng: `duplicate key value violates unique constraint` ngay đơn đầu tiên sau khi chuyển. Cập nhật sequence bằng `setval` (hoặc `REFRESH SEQUENCES` từ bản 19) trước khi chuyển ghi.",
+      "Chỉ tạo partition cho vài tháng đầu, đến tháng mới thì `INSERT` lỗi vì không có partition nào khớp. Tạo trước partition cho các kỳ sắp tới bằng job định kỳ (hoặc pg_partman) và cảnh báo khi thiếu."
+    ],
+    quiz: [
+      {
+        q: "Bạn cần nâng PostgreSQL 17 lên 18 cho database 800 GB, chỉ được dừng ghi vài phút. Vì sao chọn logical replication chứ không phải streaming?",
+        options: [
+          "Vì nó tạo được bản sao vật lý đầy đủ của cả cluster",
+          "Vì nó chạy được giữa hai major version khác nhau",
+          "Vì nó tự sao chép cả thay đổi schema sang bản mới",
+          "Vì nó bắt primary chờ bản sao ghi xong mới commit"
+        ],
+        answer: 1,
+        explain: "Streaming replication sao chép WAL ở mức vật lý nên hai bên phải cùng major version. Logical gửi thay đổi từng dòng nên bản 17 đổ sang 18 được, đuổi kịp rồi mới chuyển ghi. Nó không sao chép DDL: phải tạo schema ở đích và để ý sequence. Chờ xác nhận là việc của synchronous replication."
+      },
+      {
+        q: "Primary PostgreSQL tự quản lý bị sập. Điều gì xảy ra nếu bạn chỉ có streaming replication mà không có công cụ nào khác?",
+        options: [
+          "Standby tự lên làm primary sau khoảng thời gian chờ mặc định",
+          "Ứng dụng tự chuyển kết nối sang standby nhờ driver pg",
+          "Standby vẫn chỉ đọc cho đến khi có người hoặc công cụ promote nó",
+          "Standby tự dừng hẳn để tránh xảy ra tình trạng split-brain"
+        ],
+        answer: 2,
+        explain: "PostgreSQL không có failover tự động; standby chỉ thoát chế độ standby khi chạy `pg_ctl promote` hoặc `pg_promote()`. Vì vậy cần Patroni hoặc HA của dịch vụ managed để tự phát hiện lỗi và promote."
+      },
+      {
+        q: "Vì sao partition theo tháng giúp xoá dữ liệu cũ hiệu quả hơn `DELETE ... WHERE created_at < ...`?",
+        options: [
+          "Tách và bỏ cả partition, không để lại dead tuple cho VACUUM",
+          "DELETE trên bảng partition sẽ tự động bị PostgreSQL chặn lại",
+          "Partition tự xoá dữ liệu cũ khi hết khoảng thời gian đã khai báo",
+          "Partition nén dữ liệu cũ lại nên không cần phải xoá đi nữa"
+        ],
+        answer: 0,
+        explain: "DETACH rồi DROP một partition là thao tác trên metadata và file, nhanh và không sinh dead tuple như DELETE hàng triệu dòng. PostgreSQL không tự xoá hay tự nén partition, và DELETE vẫn chạy bình thường trên bảng partition."
       }
     ]
   },
@@ -1325,13 +2020,13 @@ COMMIT;`
       },
       {
         h: "Ba mức trong PostgreSQL",
+        p: [
+          "Ở Repeatable Read và Serializable, ứng dụng phải sẵn sàng retry toàn bộ transaction khi gặp lỗi serialization. Đây không phải bug mà là cơ chế hoạt động bình thường."
+        ],
         list: [
           "Read Committed (mặc định): mỗi câu lệnh thấy snapshot tại thời điểm câu lệnh đó bắt đầu. Chặn dirty read nhưng cho phép non-repeatable read, phantom và lost update kiểu đọc-rồi-ghi trong code.",
           "Repeatable Read: cả transaction dùng một snapshot lấy ở câu lệnh đầu tiên. Trong Postgres (snapshot isolation) mức này chặn cả non-repeatable read lẫn phantom read. Nếu bạn cập nhật một dòng đã bị transaction khác thay đổi và commit sau snapshot, Postgres báo lỗi `could not serialize access due to concurrent update` (SQLSTATE `40001`). Vẫn có thể bị write skew.",
           "Serializable: dùng SSI (Serializable Snapshot Isolation), đảm bảo kết quả như thể các transaction chạy tuần tự, chặn cả write skew. Đổi lại có thể báo lỗi `40001` bất cứ lúc nào có xung đột nguy hiểm."
-        ],
-        p: [
-          "Ở Repeatable Read và Serializable, ứng dụng phải sẵn sàng retry toàn bộ transaction khi gặp lỗi serialization. Đây không phải bug mà là cơ chế hoạt động bình thường."
         ]
       },
       {
@@ -1578,13 +2273,13 @@ UPDATE products SET stock = stock - 1 WHERE id = 7 AND stock > 0 RETURNING stock
       },
       {
         h: "Chọn cách nào?",
+        p: [
+          "Dù chọn cách nào, ràng buộc `CHECK (stock >= 0)` vẫn là lưới an toàn cuối cùng."
+        ],
         list: [
           "Tranh chấp thấp, thời gian giữa đọc và ghi dài (form chỉnh sửa): optimistic.",
           "Tranh chấp cao trên một dòng nóng, thao tác ngắn (trừ tồn kho): UPDATE nguyên tử có điều kiện, hoặc pessimistic lock.",
           "Tranh chấp cực cao (flash sale hàng chục nghìn request/giây): cân nhắc giữ tồn kho trong Redis với lệnh nguyên tử hoặc xếp hàng request, rồi ghi DB bất đồng bộ."
-        ],
-        p: [
-          "Dù chọn cách nào, ràng buộc `CHECK (stock >= 0)` vẫn là lưới an toàn cuối cùng."
         ]
       }
     ],
@@ -1864,14 +2559,14 @@ const c = await prisma.$queryRaw\`
       },
       {
         h: "Quy trình làm việc",
+        p: [
+          "Ví dụ pipeline dưới đây tách bước migrate thành job riêng; bước deploy chỉ chạy khi migration thành công."
+        ],
         list: [
           "Dev: sửa schema, sinh migration (`prisma migrate dev --name add_orders_status` hoặc `drizzle-kit generate`), đọc lại file SQL sinh ra, commit.",
           "Code review: xem migration như code. Có khoá bảng lớn không? Có xoá dữ liệu không? Có cần `CONCURRENTLY` không?",
           "CI: dựng DB trống, chạy toàn bộ migration từ đầu và chạy test.",
           "CD: chạy migration tự động trước khi (hoặc trong lúc) deploy phiên bản mới, bằng lệnh chỉ áp dụng như `prisma migrate deploy` hoặc `drizzle-kit migrate`. Chạy một lần duy nhất, ví dụ trong một Job riêng, không phải mỗi pod tự chạy."
-        ],
-        p: [
-          "Ví dụ pipeline dưới đây tách bước migrate thành job riêng; bước deploy chỉ chạy khi migration thành công."
         ],
         code: {
           lang: "yaml",
@@ -1999,12 +2694,12 @@ ALTER TABLE users DROP COLUMN name;`
       },
       {
         h: "Danh sách thao tác an toàn và nguy hiểm",
+        p: [
+          "Công cụ như `squawk` có thể lint file migration SQL để cảnh báo các thao tác nguy hiểm trước khi merge."
+        ],
         list: [
           "An toàn: thêm cột nullable; thêm cột có DEFAULT hằng số (từ PostgreSQL 11 chỉ đổi metadata); `CREATE INDEX CONCURRENTLY`; thêm FK/CHECK (và NOT NULL từ PostgreSQL 18) với `NOT VALID` rồi `VALIDATE`.",
           "Nguy hiểm: đổi kiểu cột (thường viết lại cả bảng); `SET NOT NULL` trực tiếp trên bảng lớn (quét toàn bảng dưới khoá); đổi tên hoặc xoá cột mà code cũ còn dùng; `CREATE INDEX` thường trên bảng lớn."
-        ],
-        p: [
-          "Công cụ như `squawk` có thể lint file migration SQL để cảnh báo các thao tác nguy hiểm trước khi merge."
         ]
       }
     ],
@@ -2192,14 +2887,14 @@ export async function createUser(overrides: Partial<NewUser> = {}) {
     sections: [
       {
         h: "Các loại backup",
+        p: [
+          "Hai chỉ số cần thống nhất với nghiệp vụ: RPO (được phép mất tối đa bao nhiêu dữ liệu, ví dụ 5 phút) và RTO (được phép mất bao lâu để khôi phục, ví dụ 1 giờ). Backup hàng đêm bằng pg_dump cho RPO tới 24 giờ; PITR cho RPO tính bằng giây đến phút."
+        ],
         list: [
           "Logical backup (`pg_dump`): xuất schema và dữ liệu thành SQL hoặc định dạng nén. Linh hoạt: khôi phục một bảng, chuyển sang phiên bản Postgres mới. Chậm với DB lớn và chỉ là ảnh chụp tại một thời điểm.",
           "Physical backup (`pg_basebackup`, pgBackRest, WAL-G): sao chép file dữ liệu của cả cluster. Nhanh hơn với DB lớn, khôi phục toàn bộ cluster. Từ PostgreSQL 17, `pg_basebackup --incremental=<backup_manifest của bản trước>` chỉ sao chép phần thay đổi so với bản trước, ghép lại bằng `pg_combinebackup` khi restore. Tính năng này yêu cầu bật `summarize_wal = on` trên server trước khi tạo bản backup đầy đủ làm gốc.",
           "Snapshot đĩa/dịch vụ managed (RDS, Cloud SQL): nhanh và tiện, nhưng phụ thuộc nhà cung cấp.",
           "PITR (Point-In-Time Recovery): physical backup + lưu trữ liên tục WAL. Cho phép khôi phục về đúng thời điểm, ví dụ 14:32:10, một giây trước khi ai đó chạy nhầm `DELETE` không có WHERE."
-        ],
-        p: [
-          "Hai chỉ số cần thống nhất với nghiệp vụ: RPO (được phép mất tối đa bao nhiêu dữ liệu, ví dụ 5 phút) và RTO (được phép mất bao lâu để khôi phục, ví dụ 1 giờ). Backup hàng đêm bằng pg_dump cho RPO tới 24 giờ; PITR cho RPO tính bằng giây đến phút."
         ]
       },
       {
@@ -2297,6 +2992,9 @@ psql -h localhost -U postgres -d app_restore_test -c "SELECT COUNT(*), MAX(creat
       },
       {
         h: "Các cấu trúc chính và ứng dụng",
+        p: [
+          "Quy ước đặt tên key có tiền tố và dấu hai chấm như `user:42:profile`, `cache:product:7` giúp dễ quản lý và tránh đụng độ giữa các module."
+        ],
         list: [
           "String: giá trị đơn, tối đa 512 MB. Dùng cho cache JSON, bộ đếm (`INCR`), cờ tính năng.",
           "Hash: map field → value trong một key, hợp để lưu object như session hay profile, sửa từng field không cần đọc cả object.",
@@ -2304,9 +3002,6 @@ psql -h localhost -U postgres -d app_restore_test -c "SELECT COUNT(*), MAX(creat
           "Set: tập không trùng lặp. Dùng cho tag, danh sách user đã like, phép giao/hợp.",
           "Sorted Set: mỗi phần tử có score, tự sắp xếp. Hoàn hảo cho leaderboard, hàng đợi theo thời gian, sliding window rate limit.",
           "Stream: log chỉ thêm (append-only) với consumer group, có ACK. Dùng cho event, queue cần độ tin cậy cao hơn List hay Pub/Sub."
-        ],
-        p: [
-          "Quy ước đặt tên key có tiền tố và dấu hai chấm như `user:42:profile`, `cache:product:7` giúp dễ quản lý và tránh đụng độ giữa các module."
         ]
       },
       {
@@ -2395,13 +3090,13 @@ XACK orders:events billing 1727330000000-0`
     sections: [
       {
         h: "Ba chiến lược cache phổ biến",
+        p: [
+          "Cache chỉ đáng dùng khi dữ liệu được đọc nhiều hơn ghi và bạn chấp nhận được dữ liệu cũ trong một khoảng ngắn. Hãy đo tỉ lệ hit trước khi kết luận cache có hiệu quả."
+        ],
         list: [
           "Cache-aside (lazy loading): ứng dụng đọc cache trước; nếu miss thì đọc DB rồi ghi vào cache. Khi cập nhật, ghi DB rồi xoá key cache. Phổ biến nhất vì đơn giản và chỉ cache dữ liệu thực sự được đọc.",
           "Write-through: mọi lần ghi đều ghi vào cache và DB cùng lúc (thường qua một lớp trung gian). Cache luôn mới, đổi lại ghi chậm hơn và cache chứa cả dữ liệu ít đọc.",
           "Write-behind (write-back): ghi vào cache trước, sau đó đẩy xuống DB bất đồng bộ theo lô. Ghi rất nhanh, nhưng nếu cache sập trước khi đẩy xuống thì mất dữ liệu. Chỉ hợp với dữ liệu như bộ đếm lượt xem."
-        ],
-        p: [
-          "Cache chỉ đáng dùng khi dữ liệu được đọc nhiều hơn ghi và bạn chấp nhận được dữ liệu cũ trong một khoảng ngắn. Hãy đo tỉ lệ hit trước khi kết luận cache có hiệu quả."
         ]
       },
       {
@@ -2720,14 +3415,14 @@ db.comments.find({ postId: ObjectId("66f5a1b2c3d4e5f601234568") })
       },
       {
         h: "Bốn nhóm chính",
+        p: [
+          "Ví dụ thực tế: một nền tảng thương mại điện tử dùng Postgres cho đơn hàng, Redis cho cache và giỏ hàng, TimescaleDB cho metric, và Elasticsearch cho tìm kiếm sản phẩm."
+        ],
         list: [
           "Key-value (DynamoDB): truy cập bằng partition key (và sort key tùy chọn) với độ trễ thấp ổn định ở mọi quy mô, serverless, tính phí theo request hoặc capacity. Truy vấn ngoài khoá cần secondary index; không có JOIN. Thường dùng single-table design dựa trên mẫu truy cập.",
           "Wide-column (Cassandra, ScyllaDB): dữ liệu phân tán theo partition key trên nhiều node, không có master, ghi rất nhanh nhờ cấu trúc LSM. Consistency có thể tinh chỉnh theo từng truy vấn (ONE, QUORUM, ALL). Hợp với log sự kiện, dữ liệu IoT, tin nhắn quy mô rất lớn.",
           "Graph (Neo4j): lưu node và cạnh là thành phần hạng nhất, duyệt quan hệ nhiều bước nhanh. Hợp với mạng xã hội (bạn của bạn), gợi ý, phát hiện gian lận qua chuỗi giao dịch.",
           "Time-series (TimescaleDB, InfluxDB): tối ưu cho dữ liệu gắn thời gian ghi liên tục, truy vấn theo khoảng thời gian, nén và tự xoá dữ liệu cũ. TimescaleDB là extension của Postgres nên bạn vẫn dùng SQL."
-        ],
-        p: [
-          "Ví dụ thực tế: một nền tảng thương mại điện tử dùng Postgres cho đơn hàng, Redis cho cache và giỏ hàng, TimescaleDB cho metric, và Elasticsearch cho tìm kiếm sản phẩm."
         ]
       },
       {
@@ -2910,13 +3605,13 @@ SELECT name FROM products WHERE name % 'tai ngh' ORDER BY similarity(name, 'tai 
       },
       {
         h: "Ví dụ CP và AP",
+        p: [
+          "Chọn theo nghiệp vụ: số dư tài khoản, tồn kho khi thanh toán cần C. Bộ đếm lượt xem, feed mạng xã hội thường ưu tiên A."
+        ],
         list: [
           "CP: khi mất kết nối tới đa số node, hệ thống từ chối ghi thay vì chấp nhận dữ liệu có thể mâu thuẫn. etcd, ZooKeeper (dựa trên đồng thuận Raft/ZAB) hành xử như vậy. Postgres primary + replica đồng bộ cũng nghiêng về C: nếu replica đồng bộ không phản hồi, commit sẽ chờ.",
           "AP: mỗi phía vẫn nhận ghi, sau đó hoà giải khi mạng phục hồi. Cassandra, DynamoDB (ở chế độ eventually consistent read) là ví dụ. Hợp với giỏ hàng, lượt like, nơi hiện dữ liệu cũ vài giây chấp nhận được.",
           "Nhiều hệ thống cho phép tinh chỉnh theo từng thao tác: Cassandra với consistency level QUORUM; DynamoDB với strongly consistent read."
-        ],
-        p: [
-          "Chọn theo nghiệp vụ: số dư tài khoản, tồn kho khi thanh toán cần C. Bộ đếm lượt xem, feed mạng xã hội thường ưu tiên A."
         ]
       },
       {
@@ -2988,122 +3683,5 @@ async function updateProfile(userId: number, data: { bio: string }) {
         explain: "Sai số dư có thể gây mất tiền, nên thà từ chối tạm thời còn hơn trả kết quả sai. Các dữ liệu còn lại chấp nhận sai lệch nhỏ trong thời gian ngắn."
       }
     ]
-  },
-
-  "p04.m1.t6": {
-    videos: [
-      { id: "oJj-pltxBUM", title: "PostgreSQL Partitioning Tutorial", channel: "Code with Lucian", lang: "en", minutes: 12, embed: true }
-    ],
-    sections: [
-      {
-        h: "Streaming vs logical replication",
-        p: [
-          "Một máy chủ PostgreSQL duy nhất là điểm chết: ổ đĩa hỏng là cả hệ thống dừng. Replication giữ thêm bản sao dữ liệu trên máy khác, vừa để dự phòng (HA) vừa để chia tải đọc.",
-          "Streaming replication (physical) gửi luồng WAL, tức nhật ký ghi trước của primary, sang standby. Standby phát lại WAL nên là bản sao vật lý của cả cluster, chỉ cho đọc (hot standby). Cách dựng phổ biến: `pg_basebackup -R` để sao chép dữ liệu và tự tạo file `standby.signal` cùng `primary_conninfo`. Mặc định streaming replication là bất đồng bộ; muốn đồng bộ thì đặt `synchronous_standby_names`.",
-          "Logical replication gửi thay đổi ở mức dòng theo mô hình publish/subscribe (`CREATE PUBLICATION` ở nguồn, `CREATE SUBSCRIPTION` ở đích, nguồn cần `wal_level = logical`). Ưu điểm: chọn được từng bảng, chạy được giữa hai major version khác nhau nên hay dùng để nâng cấp gần như không downtime. Hạn chế: không sao chép DDL và giá trị sequence, bạn phải tự đồng bộ schema."
-        ]
-      },
-      {
-        h: "Replication lag và failover",
-        p: [
-          "Với replication bất đồng bộ, standby luôn chậm hơn primary một chút. Đó là replication lag: người dùng vừa lưu xong mà đọc từ replica có thể chưa thấy. Hãy theo dõi lag bằng view `pg_stat_replication` trên primary (cột `write_lag`, `flush_lag`, `replay_lag`) và đặt cảnh báo khi lag vượt ngưỡng.",
-          "PostgreSQL tự nó không có failover tự động: standby chỉ lên làm primary khi có người chạy `pg_ctl promote` hoặc `SELECT pg_promote()`. Trong thực tế có hai hướng:"
-        ],
-        list: [
-          "Dùng dịch vụ managed (Amazon RDS/Aurora, Cloud SQL, Azure Database for PostgreSQL): bật chế độ HA/Multi-AZ, nhà cung cấp lo phát hiện lỗi và chuyển endpoint.",
-          "Tự vận hành với Patroni: mỗi node chạy một agent, dùng etcd/Consul để bầu leader, tránh hai primary cùng nhận ghi (split-brain). Ứng dụng kết nối qua HAProxy trỏ đúng leader.",
-          "Dù chọn hướng nào, ứng dụng NestJS phải chịu được vài giây mất kết nối khi failover: bật retry và làm thao tác ghi idempotent."
-        ],
-        code: {
-          lang: "sql",
-          file: "replication-lag.sql",
-          src: `-- Chạy trên primary: mỗi standby một dòng
-SELECT application_name, state, sync_state,
-       write_lag, flush_lag, replay_lag
-FROM pg_stat_replication;
-
--- Chạy trên standby: lần phát lại giao dịch gần nhất cách đây bao lâu
-SELECT now() - pg_last_xact_replay_timestamp() AS replay_delay;`
-        }
-      },
-      {
-        h: "Declarative partitioning và dọn dữ liệu cũ",
-        p: [
-          "Khi bảng đơn hàng lên hàng trăm triệu dòng, index phình to và `DELETE` dữ liệu cũ sinh rất nhiều dead tuple. Declarative partitioning chia bảng thành nhiều bảng con theo khoảng giá trị, thường theo tháng. Planner bỏ qua partition không liên quan (partition pruning), còn xoá dữ liệu cũ chỉ là tách rồi `DROP` cả partition.",
-          "Lưu ý: cận dưới `FROM` được tính vào partition, cận trên `TO` thì không. Primary key hay unique constraint trên bảng partition phải chứa cột partition key. `DETACH PARTITION ... CONCURRENTLY` chỉ giữ khoá nhẹ nên không chặn truy vấn đang chạy, nhưng không được chạy trong transaction block và không dùng được khi bảng có partition DEFAULT."
-        ],
-        code: {
-          lang: "sql",
-          file: "partition-orders.sql",
-          src: `CREATE TABLE orders (
-  id          bigint GENERATED ALWAYS AS IDENTITY,
-  customer_id bigint NOT NULL,
-  total       numeric(12,2) NOT NULL,
-  created_at  timestamptz NOT NULL,
-  PRIMARY KEY (id, created_at)          -- phải chứa partition key
-) PARTITION BY RANGE (created_at);
-
-CREATE TABLE orders_2026_09 PARTITION OF orders
-  FOR VALUES FROM ('2026-09-01') TO ('2026-10-01');
-CREATE TABLE orders_2026_10 PARTITION OF orders
-  FOR VALUES FROM ('2026-10-01') TO ('2026-11-01');
-
--- Index tạo trên bảng cha sẽ tự có ở mọi partition
-CREATE INDEX ON orders (customer_id, created_at);
-
--- Dọn dữ liệu cũ: chạy riêng từng lệnh, ngoài transaction
-ALTER TABLE orders DETACH PARTITION orders_2026_09 CONCURRENTLY;
-DROP TABLE orders_2026_09;   -- hoặc pg_dump ra kho lưu trữ trước khi xoá`
-        }
-      }
-    ],
-    summary: [
-      "Streaming replication sao chép cả cluster qua WAL, mặc định bất đồng bộ; logical replication chọn được từng bảng và chạy được giữa các major version.",
-      "Replication lag là bình thường với bất đồng bộ; theo dõi bằng `pg_stat_replication` và định tuyến read-your-writes về primary.",
-      "PostgreSQL không tự failover; dùng HA của dịch vụ managed hoặc Patroni kèm kho đồng thuận như etcd.",
-      "Declarative partitioning theo thời gian giúp pruning khi truy vấn và xoá dữ liệu cũ bằng cách bỏ cả partition.",
-      "`DETACH PARTITION ... CONCURRENTLY` không chặn truy vấn nhưng phải chạy ngoài transaction và không có partition DEFAULT."
-    ],
-    pitfalls: [
-      "Tự viết script \"thấy primary chết thì promote standby\" không có cơ chế đồng thuận, dẫn tới split-brain với hai primary cùng nhận ghi. Dùng Patroni hoặc HA của dịch vụ managed.",
-      "Dùng logical replication để nâng cấp rồi cutover mà quên đồng bộ sequence, bản ghi mới bị trùng khoá chính. Cập nhật sequence bằng `setval` trước khi chuyển ghi sang cluster mới.",
-      "Chỉ tạo partition cho vài tháng đầu, đến tháng mới thì `INSERT` lỗi vì không có partition nào khớp. Tạo trước partition cho các kỳ sắp tới bằng job định kỳ (hoặc pg_partman) và cảnh báo khi thiếu."
-    ],
-    quiz: [
-      {
-        q: "Tình huống nào nên chọn logical replication thay vì streaming replication?",
-        options: [
-          "Cần một bản sao đầy đủ của cả cluster để làm hot standby",
-          "Cần nâng cấp từ PostgreSQL 17 lên 18 với downtime rất ngắn",
-          "Cần standby tự động sao chép cả thay đổi schema (DDL)",
-          "Cần primary chờ standby xác nhận ghi xong mới trả commit"
-        ],
-        answer: 1,
-        explain: "Logical replication chạy được giữa các major version nên phù hợp để nâng cấp. Bản sao đầy đủ cả cluster là việc của streaming replication; logical replication không sao chép DDL; còn chờ xác nhận là synchronous replication, cấu hình bằng `synchronous_standby_names`."
-      },
-      {
-        q: "Primary PostgreSQL tự quản lý bị sập. Điều gì xảy ra nếu bạn chỉ có streaming replication mà không có công cụ nào khác?",
-        options: [
-          "Standby tự lên làm primary sau khoảng thời gian chờ mặc định",
-          "Ứng dụng tự chuyển kết nối sang standby nhờ driver pg",
-          "Standby vẫn chỉ đọc cho đến khi có người hoặc công cụ promote nó",
-          "Standby tự dừng hẳn để tránh xảy ra tình trạng split-brain"
-        ],
-        answer: 2,
-        explain: "PostgreSQL không có failover tự động; standby chỉ thoát chế độ standby khi chạy `pg_ctl promote` hoặc `pg_promote()`. Vì vậy cần Patroni hoặc HA của dịch vụ managed để tự phát hiện lỗi và promote."
-      },
-      {
-        q: "Vì sao partition theo tháng giúp xoá dữ liệu cũ hiệu quả hơn `DELETE ... WHERE created_at < ...`?",
-        options: [
-          "Tách và bỏ cả partition, không để lại dead tuple cho VACUUM",
-          "DELETE trên bảng partition sẽ tự động bị PostgreSQL chặn lại",
-          "Partition tự xoá dữ liệu cũ khi hết khoảng thời gian đã khai báo",
-          "Partition nén dữ liệu cũ lại nên không cần phải xoá đi nữa"
-        ],
-        answer: 0,
-        explain: "DETACH rồi DROP một partition là thao tác trên metadata và file, nhanh và không sinh dead tuple như DELETE hàng triệu dòng. PostgreSQL không tự xoá hay tự nén partition, và DELETE vẫn chạy bình thường trên bảng partition."
-      }
-    ]
-  },
-
+  }
 });
